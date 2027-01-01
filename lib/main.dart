@@ -3,6 +3,7 @@ import 'package:devstine_customer/services/connectivity_service.dart';
 import 'package:devstine_customer/routes/app_pages.dart';
 import 'package:devstine_customer/routes/app_routes.dart';
 import 'package:devstine_customer/utils/app_theme.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -14,6 +15,10 @@ import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // debugPrint also writes to the device log in release builds, and the API
+  // log lines carry addresses and phone numbers.
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
 
   // Lock orientation to portrait
   await SystemChrome.setPreferredOrientations([
@@ -44,6 +49,8 @@ Future<void> main() async {
   // Restore the signed-in customer (if any) before the first screen.
   await Get.putAsync<SessionService>(() => SessionService().init(),
       permanent: true);
+
+  ConnectivityService.instance.init();
 
   runApp(const DevstineCustomerApp());
 }

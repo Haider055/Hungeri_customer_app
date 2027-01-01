@@ -1,18 +1,18 @@
-import 'package:flutter/foundation.dart';
 import 'package:devstine_customer/services/ApiService.dart';
 
 class OrderRepository {
   final _api = ApiService.instance;
 
   // ── POST /orders/quote (Public) ───────────────────────────
-  // Prices the cart exactly as POST /orders will (same body, no token), and
-  // says whether it can be placed — `can_place` / `cannot_place_reason`.
+  // Prices the cart exactly as POST /orders will (same body), and says
+  // whether it can be placed — `can_place` / `cannot_place_reason`.
   Future<Map<String, dynamic>> quote({
     required String restaurantId,
     required List<Map<String, dynamic>> items,
     double? latitude,
     double? longitude,
     String type = 'delivery',
+    String? promoCode,
   }) async {
     final res = await _api.post(
       '/orders/quote',
@@ -24,6 +24,7 @@ class OrderRepository {
           'latitude': latitude,
           'longitude': longitude,
         },
+        if (promoCode != null) 'promo_code': promoCode,
       },
       auth: false,
     );
@@ -33,49 +34,43 @@ class OrderRepository {
   }
 
   // ── POST /orders (Token) ──────────────────────────────────
-  // Returns the `data` object of the created order.
-  Future<Map<String, dynamic>> placeOrder({
-    required String restaurantId,
-    required List<Map<String, dynamic>> items,
-    required String address,
-    required double latitude,
-    required double longitude,
-    String type = 'delivery',
-    String paymentMethod = 'cash',
-    String? notes,
-    String? customerName,
-    String? customerPhone,
+  // Returns the `data` object of the created order. [idempotencyKey] makes
+  // sending the same [body] again safe: the server answers with the order
+  // the first try made instead of making a second one.
+  Future<Map<String, dynamic>> placeOrder(
+    Map<String, dynamic> body, {
+    required String idempotencyKey,
   }) async {
-    final body = <String, dynamic>{
-      'restaurant': restaurantId,
-      'type': type,
-      'payment_method': paymentMethod,
-      'items': items,
-      'address': address,
-      'latitude': latitude,
-      'longitude': longitude,
-      if (notes != null && notes.isNotEmpty) 'notes': notes,
-      if (customerName != null && customerName.isNotEmpty)
-        'customer_name': customerName,
-      if (customerPhone != null && customerPhone.isNotEmpty)
-        'customer_phone': customerPhone,
-    };
-
-    final res = await _api.post('/orders', body);
+    final res = await _api.post('/orders', body,
+        headers: {'Idempotency-Key': idempotencyKey});
     final data = res['data'];
     if (data is Map) return data.cast<String, dynamic>();
     throw Exception('Invalid order response');
   }
 
-  // ── GET /orders (Token) ───────────────────────────────────
-  // Handles both flat { data: [...] } and paginated { data: { data: [...] } }.
-  Future<List<Map<String, dynamic>>> getOrders() async {
-    final res = await _api.get('/orders');
+  // ── GET /orders (Token) — newest first, 20 a page ─────────
+  Future<List<Map<String, dynamic>>> getOrders() async =>
+      (await getOrdersPage(1)).items;
+
+  Future<OrdersPage> getOrdersPage(int page) async {
+    final res = await _api.get('/orders?page=$page');
     final raw = res['data'];
-    final list = raw is Map ? raw['data'] : raw;
-    if (list is List && list.isNotEmpty) debugPrint('[OrderRepository] first order: ${list.first}');
-    if (list is List) return list.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
-    return [];
+    final items = (raw is List ? raw : const [])
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .toList();
+    final meta = res['meta'];
+    final last = meta is Map ? int.tryParse('${meta['last_page']}') : null;
+    return OrdersPage(items, hasMore: last != null && page < last);
+  }
+
+  // ── POST /orders/{id}/cancel (Token) ──────────────────────
+  // Only while the restaurant hasn't answered; afterwards it's a 422.
+  Future<Map<String, dynamic>> cancelOrder(String id, {String? reason}) async {
+    final res = await _api.post('/orders/$id/cancel', {
+      if (reason != null && reason.isNotEmpty) 'reason': reason,
+    });
+    return (res['data'] as Map).cast<String, dynamic>();
   }
 
   // ── GET /orders/{id} (Token) ──────────────────────────────
@@ -85,4 +80,10 @@ class OrderRepository {
     if (data is Map) return data.cast<String, dynamic>();
     throw Exception('Invalid order response');
   }
+}
+
+class OrdersPage {
+  final List<Map<String, dynamic>> items;
+  final bool hasMore;
+  const OrdersPage(this.items, {required this.hasMore});
 }

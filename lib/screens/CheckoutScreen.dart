@@ -89,6 +89,13 @@ class CheckoutScreen extends GetView<CheckoutController> {
           SizedBox(height: 14.h),
 
           _sectionCard(
+            title: 'Promo code',
+            icon: Icons.local_offer_outlined,
+            child: Obx(_promo),
+          ),
+          SizedBox(height: 14.h),
+
+          _sectionCard(
             title: 'Order summary',
             icon: Icons.receipt_long_outlined,
             child: Obx(() => Column(
@@ -107,7 +114,7 @@ class CheckoutScreen extends GetView<CheckoutController> {
                                     Text('${c.quantity}x ${c.item.name}',
                                         style: TextStyle(
                                             fontSize: 13.sp, color: _dark)),
-                                    if (c.selections.isNotEmpty)
+                                    if (c.optionsSummary.isNotEmpty)
                                       Text(c.optionsSummary,
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
@@ -147,6 +154,16 @@ class CheckoutScreen extends GetView<CheckoutController> {
                       padding: EdgeInsets.symmetric(vertical: 8.h),
                       child: Divider(height: 1, color: Colors.grey.shade100),
                     ),
+                    if (controller.cart.currentQuote?.promotionName
+                        case final deal?)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 8.h),
+                        child: Text('Deal applied: $deal',
+                            style: TextStyle(
+                                fontSize: 12.sp,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.success)),
+                      ),
                     _billRow('Total', controller.cart.total, bold: true),
                   ],
                 )),
@@ -159,9 +176,10 @@ class CheckoutScreen extends GetView<CheckoutController> {
             child: TextField(
               controller: controller.instructionsController,
               maxLines: 3,
+              maxLength: 300,
               style: TextStyle(fontSize: 13.sp),
               decoration: InputDecoration(
-                hintText: 'Add a note for the restaurant or rider (optional)',
+                hintText: 'Add a note for the restaurant (optional)',
                 hintStyle: TextStyle(fontSize: 12.sp, color: _grey),
                 filled: true,
                 fillColor: const Color(0xFFF5F5F5),
@@ -224,6 +242,83 @@ class CheckoutScreen extends GetView<CheckoutController> {
           ),
         ),
       ),
+    );
+  }
+
+  /// The applied code with a way to remove it, or a field for one plus the
+  /// restaurant's own codes to tap.
+  Widget _promo() {
+    final cart = controller.cart;
+    final code = cart.promoCode.value;
+    if (code.isNotEmpty) {
+      return Row(children: [
+        Icon(Icons.check_circle_rounded,
+            color: AppColors.success, size: 18.sp),
+        SizedBox(width: 8.w),
+        Expanded(
+          child: Text(code,
+              style: TextStyle(
+                  fontSize: 13.5.sp,
+                  fontWeight: FontWeight.w700,
+                  color: _dark)),
+        ),
+        TextButton(
+            onPressed: cart.removePromo, child: const Text('Remove')),
+      ]);
+    }
+    final codes = (cart.restaurant.value?.deals ?? const [])
+        .where((d) => d.code != null)
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: controller.promoController,
+              maxLength: 40,
+              textCapitalization: TextCapitalization.characters,
+              onSubmitted: (_) => controller.applyPromo(),
+              style: TextStyle(fontSize: 13.sp),
+              decoration: InputDecoration(
+                hintText: 'Enter a code',
+                hintStyle: TextStyle(fontSize: 12.sp, color: _grey),
+                counterText: '',
+                isDense: true,
+                filled: true,
+                fillColor: const Color(0xFFF5F5F5),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12.r),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: EdgeInsets.all(12.r),
+              ),
+            ),
+          ),
+          SizedBox(width: 8.w),
+          TextButton(
+              onPressed: controller.applyPromo, child: const Text('Apply')),
+        ]),
+        if (cart.promoError.value.isNotEmpty) ...[
+          SizedBox(height: 6.h),
+          Text(cart.promoError.value,
+              style: TextStyle(fontSize: 12.sp, color: Colors.red.shade700)),
+        ],
+        if (codes.isNotEmpty) ...[
+          SizedBox(height: 10.h),
+          Wrap(
+            spacing: 8.w,
+            children: [
+              for (final d in codes)
+                ActionChip(
+                  label: Text('${d.code} · ${d.badge}',
+                      style: TextStyle(fontSize: 12.sp, color: _dark)),
+                  onPressed: () => controller.applyPromo(d.code),
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 

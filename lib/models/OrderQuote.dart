@@ -32,6 +32,9 @@ class OrderQuote {
   final List<QuoteLine> lines;
   final bool canPlace;
 
+  /// The deal taken off this cart, by code or automatic. Null for none.
+  final String? promotionName;
+
   /// Ready to show as-is, e.g. "Pizza Hub does not deliver to this address."
   final String? cannotPlaceReason;
 
@@ -45,6 +48,7 @@ class OrderQuote {
     required this.totals,
     this.lines = const [],
     required this.canPlace,
+    this.promotionName,
     this.cannotPlaceReason,
     this.deliveryMinutesMin,
     this.deliveryMinutesMax,
@@ -64,6 +68,9 @@ class OrderQuote {
           .map((l) => QuoteLine.fromJson(l.cast<String, dynamic>()))
           .toList(),
       canPlace: j['can_place'] != false,
+      promotionName: j['promotion'] is Map
+          ? (j['promotion'] as Map)['name']?.toString()
+          : null,
       cannotPlaceReason: reason == null || reason.isEmpty ? null : reason,
       deliveryMinutesMin: minutes is Map ? asInt(minutes['min']) : null,
       deliveryMinutesMax: minutes is Map ? asInt(minutes['max']) : null,

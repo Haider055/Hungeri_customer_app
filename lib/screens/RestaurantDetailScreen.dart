@@ -100,7 +100,8 @@ class RestaurantDetailScreen extends GetView<RestaurantDetailController> {
                                 color: Colors.black87,
                                 borderRadius: BorderRadius.circular(8.r),
                               ),
-                              child: Text('Currently closed',
+                              child: Text(r.closedReason ?? 'Currently closed',
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(
                                       color: Colors.white,
                                       fontWeight: FontWeight.w700,
@@ -504,9 +505,9 @@ class _MenuItemTile extends StatelessWidget {
 
     return InkWell(
       onTap:
-          item.isAvailable ? () => _openItemSheet(context, controller) : null,
+          item.canOrderNow ? () => _openItemSheet(context, controller) : null,
       child: Opacity(
-        opacity: item.isAvailable ? 1 : 0.45,
+        opacity: item.canOrderNow ? 1 : 0.45,
         child: Container(
           padding: EdgeInsets.symmetric(vertical: 12.h),
           decoration: BoxDecoration(
@@ -570,9 +571,9 @@ class _MenuItemTile extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis),
                     ],
-                    if (!item.isAvailable) ...[
+                    if (item.unavailableReason case final reason?) ...[
                       SizedBox(height: 4.h),
-                      Text(item.availabilityNote ?? 'Sold out',
+                      Text(reason,
                           style: TextStyle(
                               fontSize: 11.sp,
                               fontWeight: FontWeight.w600,
@@ -688,6 +689,9 @@ class _ItemDetailSheetState extends State<_ItemDetailSheet> {
   // groupId -> one Set<optionId> per round (round count == group.picks)
   late final Map<String, List<Set<String>>> _selections;
 
+  /// The chosen size; null until the customer picks one.
+  MenuVariantModel? _size;
+
   static const Color _orange = AppColors.primary;
   static const Color _dark = Color(0xFF1A1A1A);
   static const Color _grey = Color(0xFF8A8A8A);
@@ -724,6 +728,7 @@ class _ItemDetailSheetState extends State<_ItemDetailSheet> {
   }
 
   bool get _isValid {
+    if (widget.item.hasSizes && _size == null) return false;
     for (final g in widget.item.optionGroups) {
       if (!g.isRequired) continue;
       for (final set in _selections[g.id]!) {
@@ -742,10 +747,10 @@ class _ItemDetailSheetState extends State<_ItemDetailSheet> {
         }
       }
     }
-    // Base + chosen options — the same sum the server charges (Chiken
+    // Base (or the chosen size) + chosen options — the same sum the server charges (Chiken
     // fajita pizza 500 + Large 1,500 = 2,000). Only a preview before the
     // item is in the cart; once added, the cart shows the quote's price.
-    return widget.item.price + choice;
+    return (_size?.price ?? widget.item.price) + choice;
   }
 
   List<SelectedOptionRound> _buildSelections() {
@@ -873,6 +878,7 @@ class _ItemDetailSheetState extends State<_ItemDetailSheet> {
                       color: _grey,
                       fontStyle: FontStyle.italic)),
             ],
+            if (item.hasSizes) _buildSizes(item.variants),
             ...item.optionGroups.map(_buildOptionGroup),
             SizedBox(height: 18.h),
             Text('Special instructions',
@@ -884,6 +890,7 @@ class _ItemDetailSheetState extends State<_ItemDetailSheet> {
             TextField(
               controller: noteController,
               maxLines: 2,
+              maxLength: 200,
               style: TextStyle(fontSize: 13.sp),
               decoration: InputDecoration(
                 hintText: 'e.g. no onions, extra spicy...',
@@ -950,6 +957,7 @@ class _ItemDetailSheetState extends State<_ItemDetailSheet> {
                           note: noteController.text.trim().isEmpty
                               ? null
                               : noteController.text.trim(),
+                          variant: _size,
                           selections: _buildSelections(),
                         );
                         if (context.mounted) Navigator.pop(context);
@@ -963,6 +971,58 @@ class _ItemDetailSheetState extends State<_ItemDetailSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildSizes(List<MenuVariantModel> sizes) {
+    return Padding(
+      padding: EdgeInsets.only(top: 18.h),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Divider(height: 1, color: Colors.grey.shade100),
+          SizedBox(height: 14.h),
+          Text('Choose a size',
+              style: TextStyle(
+                  fontSize: 14.sp, fontWeight: FontWeight.w700, color: _dark)),
+          SizedBox(height: 8.h),
+          for (final s in sizes)
+            InkWell(
+              onTap: s.isAvailable ? () => setState(() => _size = s) : null,
+              child: Opacity(
+                opacity: s.isAvailable ? 1 : 0.45,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8.h),
+                  child: Row(children: [
+                    Icon(
+                      _size?.id == s.id
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                      size: 20.sp,
+                      color: _size?.id == s.id ? _orange : Colors.grey.shade400,
+                    ),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: Text(
+                          s.isAvailable
+                              ? s.name
+                              : '${s.name} (${s.availabilityNote ?? 'Sold out'})',
+                          style: TextStyle(
+                              fontSize: 13.sp,
+                              fontWeight: FontWeight.w600,
+                              color: _dark)),
+                    ),
+                    Text('Rs ${fmtMoney(s.price)}',
+                        style: TextStyle(
+                            fontSize: 12.sp,
+                            fontWeight: FontWeight.w600,
+                            color: _dark)),
+                  ]),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

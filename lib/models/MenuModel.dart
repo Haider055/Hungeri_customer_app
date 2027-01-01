@@ -36,6 +36,43 @@ String? _imageFrom(Map<String, dynamic> j) {
 List<String> _toStringList(dynamic v) =>
     (v as List?)?.map((e) => e.toString()).toList() ?? const [];
 
+/// Tags come as objects ({id, slug, name, kind}); older menus sent plain text.
+List<String> _tagNames(dynamic v) => ((v as List?) ?? const [])
+    .map((t) => (t is Map ? t['name'] : t)?.toString() ?? '')
+    .where((t) => t.isNotEmpty)
+    .toList();
+
+/// A size the dish is sold in. Its price replaces the dish's own price, and
+/// its [id] goes back as `variant` on the quote and the order.
+class MenuVariantModel {
+  final String id;
+  final String name;
+  final double price;
+  final double? compareAtPrice;
+  final bool isAvailable;
+  final String? availabilityNote;
+
+  const MenuVariantModel({
+    required this.id,
+    required this.name,
+    required this.price,
+    this.compareAtPrice,
+    this.isAvailable = true,
+    this.availabilityNote,
+  });
+
+  factory MenuVariantModel.fromJson(Map<String, dynamic> j) => MenuVariantModel(
+        id: j['id']?.toString() ?? '',
+        name: j['name']?.toString() ?? '',
+        price: toMoney(j['price']),
+        compareAtPrice: j['compare_at_price'] == null
+            ? null
+            : toMoney(j['compare_at_price']),
+        isAvailable: j['is_available'] != false,
+        availabilityNote: j['availability_note']?.toString(),
+      );
+}
+
 class MenuOptionModel {
   final String id;
   final String name;
@@ -84,6 +121,9 @@ class MenuOptionGroupModel {
   final bool isRequired;
   final int minSelect;
   final int maxSelect;
+
+  /// [maxSelect] when the group sets no upper limit.
+  static const int unlimited = 1 << 30;
   final String? rule;
   final int picks;
   final List<String> pickLabels;
@@ -110,7 +150,10 @@ class MenuOptionGroupModel {
       description: j['description']?.toString(),
       isRequired: j['is_required'] == true,
       minSelect: _toInt(j['min_select']).clamp(0, 1 << 30),
-      maxSelect: _toInt(j['max_select']) <= 0 ? 1 : _toInt(j['max_select']),
+      // Null means no upper limit.
+      maxSelect: j['max_select'] == null
+          ? unlimited
+          : _toInt(j['max_select']).clamp(1, unlimited),
       rule: j['rule']?.toString(),
       picks: picks,
       pickLabels: _toStringList(j['pick_labels']),
@@ -157,6 +200,14 @@ class MenuItemModel {
   final List<String> tags;
   final List<MenuOptionGroupModel> optionGroups;
 
+  /// The sizes it is sold in; empty for a dish with one price.
+  final List<MenuVariantModel> variants;
+
+  /// False outside the dish's (or its section's) serving hours.
+  final bool isServedNow;
+  final String? availableFrom;
+  final String? availableUntil;
+
   const MenuItemModel({
     required this.id,
     required this.name,
@@ -175,6 +226,10 @@ class MenuItemModel {
     this.allergens = const [],
     this.tags = const [],
     this.optionGroups = const [],
+    this.variants = const [],
+    this.isServedNow = true,
+    this.availableFrom,
+    this.availableUntil,
   });
 
   factory MenuItemModel.fromJson(Map<String, dynamic> j) {
@@ -195,10 +250,17 @@ class MenuItemModel {
       isAddon: j['is_addon'] == true,
       calories: j['calories'] == null ? null : _toInt(j['calories']),
       allergens: _toStringList(j['allergens']),
-      tags: _toStringList(j['tags']),
+      tags: _tagNames(j['tags']),
       optionGroups: ((j['option_groups'] as List?) ?? [])
           .map((g) => MenuOptionGroupModel.fromJson(g as Map<String, dynamic>))
           .toList(),
+      variants: ((j['variants'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((v) => MenuVariantModel.fromJson(v.cast<String, dynamic>()))
+          .toList(),
+      isServedNow: j['is_served_now'] != false,
+      availableFrom: j['available_from']?.toString(),
+      availableUntil: j['available_until']?.toString(),
     );
   }
 
@@ -208,6 +270,20 @@ class MenuItemModel {
       compareAtPriceValue != null && compareAtPriceValue! > priceValue;
   String get priceDisplay =>
       '${priceIsFrom ? 'From ' : ''}Rs ${fmtMoney(priceValue)}';
+
+  bool get hasSizes => variants.isNotEmpty;
+
+  /// On sale and inside its serving hours.
+  bool get canOrderNow => isAvailable && isServedNow;
+
+  /// Why it can't be ordered now, or null when it can.
+  String? get unavailableReason {
+    if (!isAvailable) return availabilityNote ?? 'Sold out';
+    if (isServedNow) return null;
+    return availableFrom != null && availableUntil != null
+        ? 'Served $availableFrom–$availableUntil'
+        : 'Not served at this time';
+  }
 
   bool get hasOptions => optionGroups.isNotEmpty;
   bool get hasRequiredOptions => optionGroups.any((g) => g.isRequired);

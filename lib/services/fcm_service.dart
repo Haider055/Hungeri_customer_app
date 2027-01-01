@@ -139,11 +139,12 @@ class FcmService {
 
   Future<void> _send(String token) async {
     try {
-      // The route itself tags this handset as the customer app, so the body
-      // is just token + platform — no `app` field (it would be rejected).
+      // Unlike /vendor and /rider, this route doesn't say which app is
+      // calling, so the body does.
       await _api.post('/devices', {
         'token': token,
         'platform': Platform.isIOS ? 'ios' : 'android',
+        'app': 'customer',
       });
       _registeredToken = token;
       debugPrint('[FCM] device registered');

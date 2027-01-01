@@ -87,6 +87,14 @@ class OrdersScreen extends GetView<OrdersController> {
                 _sectionLabel('Past orders'),
                 ...controller.past.map((o) => _OrderCard(order: o)),
               ],
+              if (controller.hasMore.value)
+                TextButton(
+                  onPressed:
+                      controller.isLoadingMore.value ? null : controller.loadMore,
+                  child: Text(controller.isLoadingMore.value
+                      ? 'Loading…'
+                      : 'Show older orders'),
+                ),
             ],
           ),
         );

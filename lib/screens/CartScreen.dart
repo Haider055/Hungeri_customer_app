@@ -404,7 +404,7 @@ class _CartItemTile extends StatelessWidget {
                         fontSize: 15.sp,
                         fontWeight: FontWeight.w700,
                         color: _dark)),
-                if (item.selections.isNotEmpty) ...[
+                if (item.optionsSummary.isNotEmpty) ...[
                   SizedBox(height: 3.h),
                   Text(item.optionsSummary,
                       maxLines: 2,

@@ -28,6 +28,9 @@ DateTime? _toDate(dynamic v) =>
 
 class OrderItemModel {
   final String name;
+
+  /// The size sold, e.g. "Large"; null for a dish with one price.
+  final String? variant;
   final double price;
   final int quantity;
   final double lineTotal;
@@ -38,6 +41,7 @@ class OrderItemModel {
 
   const OrderItemModel({
     required this.name,
+    this.variant,
     required this.price,
     required this.quantity,
     required this.lineTotal,
@@ -51,6 +55,7 @@ class OrderItemModel {
     final rawOptions = (j['options'] as List?) ?? const [];
     return OrderItemModel(
       name: j['name']?.toString() ?? '',
+      variant: j['variant']?.toString(),
       price: toMoney(j['unit_price'] ?? j['price']),
       quantity: _toInt(j['quantity'], 1),
       lineTotal: toMoney(j['line_total']),
@@ -103,15 +108,34 @@ class OrderRider {
   final double? longitude;
   final DateTime? locationAt;
 
+  /// 'restaurant' until the food is picked up, then 'customer'.
+  final String? headingTo;
+  final double? distanceKm;
+  final int? etaMinutes;
+
   const OrderRider({
     required this.name,
     this.phone,
     this.latitude,
     this.longitude,
     this.locationAt,
+    this.headingTo,
+    this.distanceKm,
+    this.etaMinutes,
   });
 
   bool get hasLocation => latitude != null && longitude != null;
+
+  /// "On the way to you · 3.4 km · about 11 min", with whatever is known.
+  String get progressText => [
+        headingTo == 'restaurant' ? 'Going to the restaurant' : 'On the way to you',
+        if (distanceKm != null) '${distanceKm!.toStringAsFixed(1)} km',
+        if (etaMinutes != null) 'about $etaMinutes min',
+      ].join(' · ');
+
+  /// The same rider at the position a `rider.location` event carries.
+  OrderRider movedTo(Map<String, dynamic> location) => OrderRider.fromJson(
+      {'name': name, 'phone': phone, 'location': location});
 
   factory OrderRider.fromJson(Map<String, dynamic> j) {
     final loc = j['location'] is Map ? j['location'] as Map : null;
@@ -122,6 +146,9 @@ class OrderRider {
       latitude: _toDoubleOrNull(loc?['latitude']),
       longitude: _toDoubleOrNull(loc?['longitude']),
       locationAt: _toDate(loc?['at']),
+      headingTo: loc?['heading_to']?.toString(),
+      distanceKm: _toDoubleOrNull(loc?['distance_km']),
+      etaMinutes: _toIntOrNull(loc?['eta_minutes']),
     );
   }
 }
@@ -130,6 +157,9 @@ class OrderModel {
   // Order ids are 26-character ULID strings (e.g. 01K6Z5Z94KPS34T8XW2QJ3M7HD).
   final String id;
   final String orderNumber;
+
+  /// 'delivery' or 'pickup'.
+  final String type;
   final String restaurantId;
   final String deliveryAddress;
   final String deliveryCity;
@@ -141,6 +171,18 @@ class OrderModel {
   final String paymentStatus;
   final String? specialInstructions;
   final String? cancellationReason;
+
+  /// 'customer', 'platform' (Hungeri) or 'vendor'; null while it's running.
+  final String? cancelledBy;
+
+  /// The food went out and came back: refused, or nobody to hand it to.
+  final bool deliveryFailed;
+
+  /// When it should arrive (or be ready, for pickup).
+  final DateTime? promisedAt;
+
+  /// Set when it was ordered ahead for a chosen time.
+  final DateTime? scheduledFor;
 
   /// Set by the restaurant when it accepts; null before that.
   final int? preparationMinutes;
@@ -161,6 +203,7 @@ class OrderModel {
   const OrderModel({
     required this.id,
     required this.orderNumber,
+    this.type = 'delivery',
     required this.restaurantId,
     required this.deliveryAddress,
     required this.deliveryCity,
@@ -172,6 +215,10 @@ class OrderModel {
     required this.paymentStatus,
     this.specialInstructions,
     this.cancellationReason,
+    this.cancelledBy,
+    this.deliveryFailed = false,
+    this.promisedAt,
+    this.scheduledFor,
     this.preparationMinutes,
     this.etaMin,
     this.etaMax,
@@ -194,6 +241,7 @@ class OrderModel {
     return OrderModel(
       id: j['id']?.toString() ?? '',
       orderNumber: (j['code'] ?? j['order_number'])?.toString() ?? '',
+      type: j['type']?.toString() ?? 'delivery',
       restaurantId:
           (restaurant['id'] ?? j['restaurant_id'])?.toString() ?? '',
       deliveryAddress: j['delivery_address']?.toString() ?? '',
@@ -208,6 +256,10 @@ class OrderModel {
       specialInstructions:
           (j['notes'] ?? j['special_instructions'])?.toString(),
       cancellationReason: j['cancellation_reason']?.toString(),
+      cancelledBy: j['cancelled_by']?.toString(),
+      deliveryFailed: j['delivery_failed'] == true,
+      promisedAt: _toDate(j['promised_at']),
+      scheduledFor: _toDate(j['scheduled_for']),
       preparationMinutes: _toIntOrNull(j['preparation_minutes']),
       etaMin: minutes is Map ? _toIntOrNull(minutes['min']) : null,
       etaMax: minutes is Map ? _toIntOrNull(minutes['max']) : null,
@@ -224,6 +276,67 @@ class OrderModel {
       items: items,
     );
   }
+
+  bool get isPickup => type == 'pickup';
+
+  /// Headline for an order that ended without reaching the customer.
+  String get endedTitle {
+    if (deliveryFailed) return 'We could not deliver your order';
+    if (status == 'rejected') return '$restaurantName could not take your order';
+    if (cancelledBy == 'customer') return 'You cancelled this order';
+    if (_restaurantSilent) return '$restaurantName did not answer in time';
+    return 'Your order was cancelled';
+  }
+
+  /// What the customer should know under [endedTitle], or null.
+  String? get endedDetail {
+    if (_restaurantSilent) {
+      return 'We cancelled the order for you. There is nothing to pay.';
+    }
+    if (cancelledBy == 'customer') return null;
+    final reason = cancellationReason;
+    // "Other" tells the customer nothing.
+    return reason == null || reason.isEmpty || reason == 'Other'
+        ? null
+        : '$reason.';
+  }
+
+  /// Hungeri cancelled it because the restaurant never answered. The API
+  /// sends the reason as its label.
+  bool get _restaurantSilent =>
+      cancelledBy == 'platform' &&
+      cancellationReason == 'Restaurant did not respond';
+
+  /// This order with its rider moved, without a re-fetch.
+  OrderModel withRider(OrderRider rider) => OrderModel(
+        id: id,
+        orderNumber: orderNumber,
+        type: type,
+        restaurantId: restaurantId,
+        deliveryAddress: deliveryAddress,
+        deliveryCity: deliveryCity,
+        totals: totals,
+        status: status,
+        serverStatusLabel: serverStatusLabel,
+        isFinal: isFinal,
+        paymentMethod: paymentMethod,
+        paymentStatus: paymentStatus,
+        specialInstructions: specialInstructions,
+        cancellationReason: cancellationReason,
+        cancelledBy: cancelledBy,
+        deliveryFailed: deliveryFailed,
+        promisedAt: promisedAt,
+        scheduledFor: scheduledFor,
+        preparationMinutes: preparationMinutes,
+        etaMin: etaMin,
+        etaMax: etaMax,
+        canCancel: canCancel,
+        timeline: timeline,
+        rider: rider,
+        createdAt: createdAt,
+        restaurant: restaurant,
+        items: items,
+      );
 
   double get subtotalValue => totals.subtotal;
   double get deliveryFeeValue => totals.deliveryFee;
@@ -276,19 +389,21 @@ class OrderModel {
       case 'pending':
         return 'Order placed';
       case 'accepted':
-        return 'Accepted by restaurant';
+        return scheduledFor != null ? 'Accepted for later' : 'Accepted by restaurant';
       case 'preparing':
         return 'Preparing your food';
       case 'ready':
-        return 'Ready for pickup';
+        return isPickup ? 'Ready to collect' : 'Ready, waiting for the rider';
       case 'picked_up':
       case 'dispatched':
-        return 'On the way';
+        return isPickup ? 'Collected' : 'On the way';
       case 'delivered':
-        return 'Delivered';
+        return isPickup ? 'Collected' : 'Delivered';
       case 'rejected':
         return 'Declined by restaurant';
       case 'cancelled':
+        if (deliveryFailed) return 'Delivery failed';
+        if (_restaurantSilent) return 'Cancelled, no answer';
         return 'Cancelled';
       default:
         return serverStatusLabel ?? status;

@@ -21,12 +21,16 @@ class SelectedOptionRound {
 
 class CartItem {
   final MenuItemModel item;
+
+  /// The chosen size, for a dish sold in sizes.
+  final MenuVariantModel? variant;
   int quantity;
   String? note;
   final List<SelectedOptionRound> selections;
 
   CartItem({
     required this.item,
+    this.variant,
     this.quantity = 1,
     this.note,
     List<SelectedOptionRound>? selections,
@@ -35,8 +39,10 @@ class CartItem {
   // No price getters here on purpose: a cart line's price is the quote's
   // `lines[].line_total` (CartController.lineTotalFor), never app maths.
 
-  String get optionsSummary =>
-      selections.map((s) => '${s.label}: ${s.optionNames}').join(' · ');
+  String get optionsSummary => [
+        if (variant != null) variant!.name,
+        ...selections.map((s) => '${s.label}: ${s.optionNames}'),
+      ].join(' · ');
 
   /// Two cart lines for the same menu item are only mergeable when their
   /// customizations are identical — otherwise "kabab box w/ coke" and
@@ -47,6 +53,6 @@ class CartItem {
       return '${s.group.id}#${s.roundIndex}:${ids.join(',')}';
     }).toList()
       ..sort();
-    return parts.join('|');
+    return [variant?.id ?? '', ...parts].join('|');
   }
 }

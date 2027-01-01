@@ -25,6 +25,10 @@ class RestaurantModel {
   final List<String> cuisines;
   // Short labels of running deals, e.g. "Rs 150 off".
   final List<String> dealBadges;
+  final List<RestaurantDeal> deals;
+
+  /// Why it's closed, in words, when it is.
+  final String? closedReason;
 
   /// Dishes that matched a search (GET /restaurants?q=); empty otherwise.
   final List<MatchingDish> matchingDishes;
@@ -52,6 +56,8 @@ class RestaurantModel {
     required this.reviewsCount,
     this.cuisines = const [],
     this.dealBadges = const [],
+    this.deals = const [],
+    this.closedReason,
     this.matchingDishes = const [],
   });
 
@@ -127,6 +133,11 @@ class RestaurantModel {
           .map((d) => (d['badge'] ?? d['name'])?.toString() ?? '')
           .where((b) => b.isNotEmpty)
           .toList(),
+      deals: ((j['deals'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((d) => RestaurantDeal.fromJson(d.cast<String, dynamic>()))
+          .toList(),
+      closedReason: j['closed_reason']?.toString(),
       matchingDishes: ((j['matching_dishes'] as List?) ?? const [])
           .whereType<Map>()
           .map((d) => MatchingDish.fromJson(d.cast<String, dynamic>()))
@@ -208,6 +219,32 @@ class RestaurantModel {
 
   @override
   String toString() => 'RestaurantModel(id: $id, name: $name)';
+}
+
+/// A running promotion. Without a [code] it applies by itself at checkout.
+class RestaurantDeal {
+  final String name;
+  final String badge;
+  final String? code;
+  final double minOrder;
+
+  const RestaurantDeal({
+    required this.name,
+    required this.badge,
+    this.code,
+    this.minOrder = 0,
+  });
+
+  factory RestaurantDeal.fromJson(Map<String, dynamic> j) {
+    final code = j['code']?.toString().trim() ?? '';
+    final name = j['name']?.toString() ?? '';
+    return RestaurantDeal(
+      name: name,
+      badge: j['badge']?.toString() ?? name,
+      code: code.isEmpty ? null : code,
+      minOrder: toMoney(j['min_order_amount']),
+    );
+  }
 }
 
 /// A dish that matched a restaurant search, e.g. "kabab box".

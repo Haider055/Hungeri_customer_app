@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -9,12 +10,17 @@ import '../utils/app_constants.dart';
 import 'ApiService.dart';
 import 'session_service.dart';
 
+/// Called with the event name and what it carried.
+typedef OrderEventHandler = void Function(
+    String event, Map<String, dynamic> data);
+
 /// Live order updates over Pusher Channels.
 ///
 /// Each order has a private channel `private-orders.{order_id}` carrying
-/// `order.updated` and `rider.location`. Events only say *that* something
-/// changed — listeners re-fetch GET /orders/{id} for the detail. FCM covers
-/// the app being closed.
+/// `order.updated` and `rider.location`. `order.updated` only says *that*
+/// something changed, so listeners re-fetch GET /orders/{id};
+/// `rider.location` carries the whole position. FCM covers the app being
+/// closed.
 ///
 /// One connection is shared by the whole app; [watchOrder] subscribes on
 /// first use and unsubscribes when the last listener for an order cancels.
@@ -28,7 +34,7 @@ class RealtimeService {
   /// True while the socket is connected — callers can poll less often.
   final RxBool connected = false.obs;
 
-  final Map<String, Set<void Function(String event)>> _listeners = {};
+  final Map<String, Set<OrderEventHandler>> _listeners = {};
   Future<void>? _initFuture;
 
   bool get _supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -37,7 +43,7 @@ class RealtimeService {
   /// 'rider.location') whenever this order changes. Returns a function that
   /// stops listening. Does nothing for guests or on unsupported platforms.
   Future<void Function()> watchOrder(
-      String orderId, void Function(String event) onChange) async {
+      String orderId, OrderEventHandler onChange) async {
     if (!_supported || orderId.isEmpty || !SessionService.to.isLoggedIn.value) {
       return () {};
     }
@@ -53,8 +59,10 @@ class RealtimeService {
             if (e is! PusherEvent) return;
             final name = _eventName(e.eventName);
             if (name == null) return; // pusher:* housekeeping events
-            for (final l in List.of(_listeners[channel] ?? const {})) {
-              l(name);
+            final data = _decode(e.data);
+            for (final l in List.of(
+                _listeners[channel] ?? const <OrderEventHandler>{})) {
+              l(name, data);
             }
           },
         );
@@ -66,7 +74,7 @@ class RealtimeService {
   }
 
   Future<void> _unwatch(
-      String channel, void Function(String event) onChange) async {
+      String channel, OrderEventHandler onChange) async {
     final set = _listeners[channel];
     if (set == null) return;
     set.remove(onChange);
@@ -90,6 +98,15 @@ class RealtimeService {
       return 'rider.location';
     }
     return raw;
+  }
+
+  /// Event data arrives as JSON text (Android) or already decoded.
+  static Map<String, dynamic> _decode(dynamic data) {
+    try {
+      final v = data is String ? jsonDecode(data) : data;
+      if (v is Map) return v.cast<String, dynamic>();
+    } catch (_) {}
+    return const {};
   }
 
   Future<void> _ensureConnected() => _initFuture ??= _init().catchError((e) {
