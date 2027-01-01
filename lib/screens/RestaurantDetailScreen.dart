@@ -8,6 +8,8 @@ import '../controllers/RestaurantDetailController.dart';
 import '../models/CartModel.dart';
 import '../models/MenuModel.dart';
 import '../routes/app_routes.dart';
+import '../widgets/favourite_button.dart';
+import 'RestaurantReviewsScreen.dart';
 
 class RestaurantDetailScreen extends GetView<RestaurantDetailController> {
   const RestaurantDetailScreen({super.key});
@@ -61,9 +63,7 @@ class RestaurantDetailScreen extends GetView<RestaurantDetailController> {
                   elevation: 0,
                   leading: _circleIcon(Icons.arrow_back, onTap: Get.back),
                   actions: [
-                    _circleIcon(Icons.share_outlined, onTap: () {}),
-                    SizedBox(width: 8.w),
-                    _circleIcon(Icons.favorite_border_rounded, onTap: () {}),
+                    FavouriteButton(r),
                     SizedBox(width: 12.w),
                   ],
                   flexibleSpace: FlexibleSpaceBar(
@@ -131,7 +131,10 @@ class RestaurantDetailScreen extends GetView<RestaurantDetailController> {
                               style: TextStyle(fontSize: 13.sp, color: _grey)),
                         ],
                         SizedBox(height: 12.h),
-                        Row(children: [
+                        InkWell(
+                          onTap: () => Get.to(
+                              () => RestaurantReviewsScreen(restaurant: r)),
+                          child: Row(children: [
                           Icon(Icons.star_rounded, size: 18.sp, color: _orange),
                           SizedBox(width: 3.w),
                           Text(r.displayRating,
@@ -139,14 +142,14 @@ class RestaurantDetailScreen extends GetView<RestaurantDetailController> {
                                   fontSize: 13.sp,
                                   fontWeight: FontWeight.w700,
                                   color: _dark)),
-                          Text(' (${r.reviewsCount})',
+                          Text(' (${r.reviewsCount}) ›',
                               style: TextStyle(fontSize: 12.sp, color: _grey)),
                           SizedBox(width: 14.w),
                           Icon(Icons.access_time_rounded,
                               size: 15.sp, color: _grey),
                           SizedBox(width: 3.w),
                           Text(
-                              '${r.estimatedPrepTime}-${r.estimatedPrepTime + 15} min',
+                              r.timeDisplay,
                               style: TextStyle(fontSize: 12.sp, color: _grey)),
                           SizedBox(width: 14.w),
                           Icon(Icons.delivery_dining_outlined,
@@ -157,7 +160,38 @@ class RestaurantDetailScreen extends GetView<RestaurantDetailController> {
                                 style: TextStyle(fontSize: 12.sp, color: _grey),
                                 overflow: TextOverflow.ellipsis),
                           ),
-                        ]),
+                        ])),
+                        if (r.deliversToYou == false) ...[
+                          SizedBox(height: 8.h),
+                          Text(
+                              'Doesn\'t deliver to your address. You can '
+                              'still collect your order.',
+                              style: TextStyle(
+                                  fontSize: 12.5.sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.red.shade700)),
+                        ],
+                        for (final d in r.deals) ...[
+                          SizedBox(height: 8.h),
+                          Row(children: [
+                            Icon(Icons.local_offer_outlined,
+                                size: 15.sp, color: AppColors.success),
+                            SizedBox(width: 5.w),
+                            Expanded(
+                              child: Text(
+                                  [
+                                    d.badge,
+                                    if (d.minOrder > 0)
+                                      'from Rs ${fmtMoney(d.minOrder)}',
+                                    d.code == null
+                                        ? 'applied at checkout'
+                                        : 'code ${d.code}',
+                                  ].join(' · '),
+                                  style: TextStyle(
+                                      fontSize: 12.5.sp, color: _dark)),
+                            ),
+                          ]),
+                        ],
                         if (r.minOrderValue > 0) ...[
                           SizedBox(height: 6.h),
                           Text('Min. order Rs ${fmtMoney(r.minOrderValue)}',

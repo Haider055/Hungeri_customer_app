@@ -30,6 +30,17 @@ class RestaurantModel {
   /// Why it's closed, in words, when it is.
   final String? closedReason;
 
+  /// Hearted by the signed-in customer.
+  final bool isFavourite;
+
+  /// Delivery estimate in minutes, once the customer's place is known.
+  final int? deliveryMin;
+  final int? deliveryMax;
+  final double? distanceKm;
+
+  /// Null until the customer's place is known.
+  final bool? deliversToYou;
+
   /// Dishes that matched a search (GET /restaurants?q=); empty otherwise.
   final List<MatchingDish> matchingDishes;
 
@@ -58,6 +69,11 @@ class RestaurantModel {
     this.dealBadges = const [],
     this.deals = const [],
     this.closedReason,
+    this.isFavourite = false,
+    this.deliveryMin,
+    this.deliveryMax,
+    this.distanceKm,
+    this.deliversToYou,
     this.matchingDishes = const [],
   });
 
@@ -66,6 +82,8 @@ class RestaurantModel {
   factory RestaurantModel.fromJson(Map<String, dynamic> j) {
     final address = j['address'] is Map ? j['address'] as Map : null;
     final fees = j['fees'] is Map ? j['fees'] as Map : null;
+    final minutes =
+        j['delivery_minutes'] is Map ? j['delivery_minutes'] as Map : null;
     final ratingMap = j['rating'] is Map ? j['rating'] as Map : null;
     final cuisines = (j['cuisines'] as List?)
             ?.map((c) => c.toString())
@@ -138,6 +156,13 @@ class RestaurantModel {
           .map((d) => RestaurantDeal.fromJson(d.cast<String, dynamic>()))
           .toList(),
       closedReason: j['closed_reason']?.toString(),
+      isFavourite: j['is_favourite'] == true,
+      deliveryMin: minutes == null ? null : _toInt(minutes['min']),
+      deliveryMax: minutes == null ? null : _toInt(minutes['max']),
+      distanceKm: double.tryParse('${j['distance_km']}'),
+      deliversToYou: j['delivers_to_you'] is bool
+          ? j['delivers_to_you'] as bool
+          : null,
       matchingDishes: ((j['matching_dishes'] as List?) ?? const [])
           .whereType<Map>()
           .map((d) => MatchingDish.fromJson(d.cast<String, dynamic>()))
@@ -209,6 +234,11 @@ class RestaurantModel {
     final n = name.trim().toLowerCase();
     return cuisines.any((c) => c.trim().toLowerCase() == n);
   }
+
+  /// "27–37 min" to the customer's door, else the kitchen's own time.
+  String get timeDisplay => deliveryMin != null && deliveryMax != null
+      ? '$deliveryMin–$deliveryMax min'
+      : '$estimatedPrepTime–${estimatedPrepTime + 15} min';
 
   String get displayRating =>
       ratingValue > 0 ? ratingValue.toStringAsFixed(1) : 'New';

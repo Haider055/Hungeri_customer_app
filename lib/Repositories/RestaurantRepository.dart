@@ -1,50 +1,11 @@
 import 'package:devstine_customer/models/CategoryModel.dart';
+import 'package:devstine_customer/models/MenuModel.dart';
 import 'package:devstine_customer/models/RestaurantModel.dart';
+import 'package:devstine_customer/models/ReviewModel.dart';
 import 'package:devstine_customer/services/ApiService.dart';
 
 class RestaurantRepository {
   final _api = ApiService.instance;
-
-  // ── Get all restaurants (paginated) ──────────────────────
-  Future<List<RestaurantModel>> getRestaurants({
-    int page = 1,
-    String? city,
-    String? search,
-    double? lat,
-    double? lng,
-  }) async {
-    // Build query params
-    final params = <String, String>{
-      'page': page.toString(),
-      if (city != null) 'city': city,
-      if (search != null) 'search': search,
-      if (lat != null) 'lat': lat.toString(),
-      if (lng != null) 'lng': lng.toString(),
-    };
-
-    final query = params.entries
-        .map((e) => '${e.key}=${Uri.encodeComponent(e.value)}')
-        .join('&');
-
-    final data = await _api.get('/restaurants?$query');
-
-    // Handle both paginated { data: { data: [...] } }
-    // and flat { data: [...] } responses
-    final raw = data['data'];
-    List<dynamic> list;
-
-    if (raw is Map && raw.containsKey('data')) {
-      list = raw['data'] as List<dynamic>;
-    } else if (raw is List) {
-      list = raw;
-    } else {
-      list = [];
-    }
-
-    return list
-        .map((r) => RestaurantModel.fromJson(r as Map<String, dynamic>))
-        .toList();
-  }
 
   // ── GET /restaurants (Public) — live restaurants only ──────
   // Pass the customer's point to get distance / delivery time and only the
@@ -56,6 +17,7 @@ class RestaurantRepository {
     int page = 1,
     int perPage = 50,
     String? cuisine,
+    RestaurantFilters filters = const RestaurantFilters(),
     double? lat,
     double? lng,
   }) async {
@@ -63,6 +25,7 @@ class RestaurantRepository {
       'page': page.toString(),
       'per_page': perPage.toString(),
       if (cuisine != null) 'cuisine': cuisine,
+      ...filters.params,
       if (lat != null && lng != null) ...{
         'latitude': lat.toString(),
         'longitude': lng.toString(),
@@ -70,7 +33,8 @@ class RestaurantRepository {
     };
     final query = Uri(queryParameters: params).query;
     final path = list.isEmpty ? '/restaurants' : '/restaurants/$list';
-    final data = await _api.get('$path?$query', auth: false);
+    // The token, when there is one, adds which are favourites.
+    final data = await _api.get('$path?$query');
 
     final raw = data['data'];
     final items = raw is List ? raw : <dynamic>[];
@@ -81,12 +45,15 @@ class RestaurantRepository {
   }
 
   // ── GET /restaurants/top-rated (Public) — 4.0+ from 10+ reviews ──
-  Future<List<RestaurantModel>> getTopRated({int perPage = 10}) =>
-      getPublicRestaurants(list: 'top-rated', perPage: perPage);
+  Future<List<RestaurantModel>> getTopRated(
+          {int perPage = 10, double? lat, double? lng}) =>
+      getPublicRestaurants(
+          list: 'top-rated', perPage: perPage, lat: lat, lng: lng);
 
   // ── GET /restaurants/deals (Public) — restaurants with a running deal ──
-  Future<List<RestaurantModel>> getDeals({int perPage = 10}) =>
-      getPublicRestaurants(list: 'deals', perPage: perPage);
+  Future<List<RestaurantModel>> getDeals(
+          {int perPage = 10, double? lat, double? lng}) =>
+      getPublicRestaurants(list: 'deals', perPage: perPage, lat: lat, lng: lng);
 
   // ── GET /cuisines (Public) — only cuisines that are served ──
   Future<List<CategoryModel>> getCuisines({double? lat, double? lng}) async {
@@ -101,33 +68,58 @@ class RestaurantRepository {
         .toList();
   }
 
-  // ── Get single restaurant by ID ───────────────────────────
-  Future<RestaurantModel> getRestaurant(String id) async {
-    final data = await _api.get('/restaurants/$id');
-
-    final raw = data['data'];
-    if (raw is Map<String, dynamic>) {
-      return RestaurantModel.fromJson(raw);
-    }
-    throw Exception("Invalid restaurant data");
+  // ── GET /restaurants/{id} (Public) — with its menu ─────────
+  Future<(RestaurantModel, List<MenuCategoryModel>)> getWithMenu(String id,
+      {double? lat, double? lng}) async {
+    final point =
+        lat != null && lng != null ? '?latitude=$lat&longitude=$lng' : '';
+    final res = await _api.get('/restaurants/$id$point');
+    final data = (res['data'] as Map).cast<String, dynamic>();
+    final raw = data['menu'];
+    final sections = raw is Map ? raw['sections'] : raw;
+    return (
+      RestaurantModel.fromJson(data),
+      ((sections as List?) ?? const [])
+          .whereType<Map>()
+          .map((s) => MenuCategoryModel.fromJson(s.cast<String, dynamic>()))
+          .toList()
+    );
   }
 
-  // ── GET /restaurants/{id}/menu (Public) ──────────────────
-  // Answers { data: { restaurant, currency, sections: [...] } } — sections
-  // carry the same id / name / items shape as menu categories. No sign-in
-  // needed, so guests can browse every menu.
-  Future<List<Map<String, dynamic>>> getMenu(String restaurantId) async {
-    final data = await _api.get('/restaurants/$restaurantId/menu', auth: false);
-
-    final raw = data['data'];
-    final sections = raw is Map ? raw['sections'] : raw;
-    if (sections is List) {
-      return sections
+  // ── GET /restaurants/{id}/reviews (Public) ─────────────────
+  Future<ReviewsPage> getReviews(String id, {int page = 1, int? rating}) async {
+    final res = await _api.get('/restaurants/$id/reviews?page=$page'
+        '${rating == null ? '' : '&rating=$rating'}');
+    return ReviewsPage(
+      (res['data'] as List)
           .whereType<Map>()
-          .map((e) => e.cast<String, dynamic>())
-          .toList();
-    }
-    return [];
+          .map((r) => ReviewModel.fromJson(r.cast<String, dynamic>()))
+          .toList(),
+      summary: ReviewSummary.fromJson(
+          ((res['summary'] as Map?) ?? const {}).cast<String, dynamic>()),
+      hasMore:
+          page < (int.tryParse('${(res['meta'] as Map?)?['last_page']}') ?? 1),
+    );
+  }
+
+  // ── GET /restaurants/{id}/schedule-slots (Public) ──────────
+  // Times an order ahead can be for, grouped by day. A slot goes back to the
+  // server exactly as it came.
+  Future<List<List<String>>> getSlots(String id,
+      {required String type, double? lat, double? lng}) async {
+    final query = Uri(queryParameters: {
+      'type': type,
+      if (lat != null && lng != null) ...{
+        'latitude': '$lat',
+        'longitude': '$lng',
+      },
+    }).query;
+    final res = await _api.get('/restaurants/$id/schedule-slots?$query');
+    return (res['data']['days'] as List)
+        .whereType<Map>()
+        .map((d) => (d['slots'] as List).map((s) => s.toString()).toList())
+        .where((slots) => slots.isNotEmpty)
+        .toList();
   }
 
   // ── GET /restaurants?q= (Public) — search ──────────────────
@@ -150,7 +142,7 @@ class RestaurantRepository {
       },
     };
     final data = await _api
-        .get('/restaurants?${Uri(queryParameters: params).query}', auth: false);
+        .get('/restaurants?${Uri(queryParameters: params).query}');
 
     final raw = data['data'];
     final items = (raw is List ? raw : const [])
@@ -168,6 +160,39 @@ class RestaurantRepository {
           : items.length >= perPage,
     );
   }
+}
+
+/// How the customer narrowed and ordered the restaurant list.
+class RestaurantFilters {
+  /// rating | distance | delivery_time | delivery_fee; null for the server's
+  /// own order.
+  final String? sort;
+  final bool openNow;
+  final bool freeDelivery;
+  final bool hasDeals;
+
+  const RestaurantFilters({
+    this.sort,
+    this.openNow = false,
+    this.freeDelivery = false,
+    this.hasDeals = false,
+  });
+
+  Map<String, String> get params => {
+        if (sort != null) 'sort': sort!,
+        if (openNow) 'open_now': '1',
+        if (freeDelivery) 'free_delivery': '1',
+        if (hasDeals) 'has_deals': '1',
+      };
+
+  bool get isEmpty => !openNow && !freeDelivery && !hasDeals;
+}
+
+class ReviewsPage {
+  final List<ReviewModel> items;
+  final ReviewSummary summary;
+  final bool hasMore;
+  const ReviewsPage(this.items, {required this.summary, required this.hasMore});
 }
 
 class RestaurantSearchPage {

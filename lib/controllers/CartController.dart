@@ -44,6 +44,16 @@ class CartController extends GetxController {
   /// Why the last code was refused, ready to show.
   final RxString promoError = ''.obs;
 
+  /// 'delivery' or 'pickup'.
+  final RxString orderType = 'delivery'.obs;
+  bool get isPickup => orderType.value == 'pickup';
+
+  /// The chosen slot, as the server gave it; null for as soon as possible.
+  final RxnString scheduledFor = RxnString();
+
+  /// Why the chosen time was dropped, ready to show.
+  final RxString scheduleError = ''.obs;
+
   /// Note for the restaurant. Kept with the cart so that leaving checkout and
   /// coming back sends the same order.
   String orderNote = '';
@@ -63,8 +73,15 @@ class CartController extends GetxController {
   int get itemCount => items.fold(0, (s, i) => s + i.quantity);
   bool get isEmpty => items.isEmpty;
 
-  String get _cartKey => jsonEncode(
-      [restaurant.value?.id, orderItemsPayload, _lat, _lng, promoCode.value]);
+  String get _cartKey => jsonEncode([
+        restaurant.value?.id,
+        orderItemsPayload,
+        _lat,
+        _lng,
+        promoCode.value,
+        orderType.value,
+        scheduledFor.value,
+      ]);
 
   /// The quote, only if it was priced for exactly this cart and address —
   /// never an older cart's numbers. Null while a fresh one is on its way.
@@ -142,6 +159,18 @@ class CartController extends GetxController {
     return refreshQuote();
   }
 
+  void setType(String type) {
+    if (type == orderType.value) return;
+    orderType.value = type;
+    refreshQuote();
+  }
+
+  void setTime(String? slot) {
+    scheduleError.value = '';
+    scheduledFor.value = slot;
+    refreshQuote();
+  }
+
   void removePromo() {
     promoError.value = '';
     promoCode.value = '';
@@ -184,8 +213,10 @@ class CartController extends GetxController {
       final data = await _orders.quote(
         restaurantId: r.id,
         items: orderItemsPayload,
-        latitude: _lat,
-        longitude: _lng,
+        type: orderType.value,
+        latitude: isPickup ? null : _lat,
+        longitude: isPickup ? null : _lng,
+        scheduledFor: scheduledFor.value,
         promoCode: promoCode.value.isEmpty ? null : promoCode.value,
       );
       if (seq != _quoteSeq) return; // a newer request has replaced this one
@@ -199,6 +230,14 @@ class CartController extends GetxController {
       if (badCode != null && promoCode.value.isNotEmpty) {
         promoCode.value = '';
         promoError.value = badCode;
+        _scheduleQuote(immediate: true);
+        return;
+      }
+      // A time that has passed, or that the new address can't make.
+      final badTime = e is ApiException ? e.fieldError('scheduled_for') : null;
+      if (badTime != null && scheduledFor.value != null) {
+        scheduledFor.value = null;
+        scheduleError.value = badTime;
         _scheduleQuote(immediate: true);
         return;
       }
@@ -269,7 +308,8 @@ class CartController extends GetxController {
     return false;
   }
 
-  Future<void> addItem(
+  /// Answers false when the customer chose to keep their current cart.
+  Future<bool> addItem(
     MenuItemModel item,
     RestaurantModel r, {
     int quantity = 1,
@@ -278,7 +318,7 @@ class CartController extends GetxController {
     List<SelectedOptionRound> selections = const [],
   }) async {
     final ok = await _ensureSameRestaurant(r);
-    if (!ok) return;
+    if (!ok) return false;
 
     final candidate = CartItem(
         item: item,
@@ -296,6 +336,7 @@ class CartController extends GetxController {
     } else {
       items.add(candidate);
     }
+    return true;
   }
 
   void increment(CartItem c) {
@@ -320,5 +361,8 @@ class CartController extends GetxController {
     promoCode.value = '';
     promoError.value = '';
     orderNote = '';
+    orderType.value = 'delivery';
+    scheduledFor.value = null;
+    scheduleError.value = '';
   }
 }

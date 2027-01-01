@@ -1,5 +1,6 @@
 import '../utils/app_colors.dart';
 import '../utils/format.dart';
+import '../utils/schedule.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
@@ -40,7 +41,37 @@ class CheckoutScreen extends GetView<CheckoutController> {
                   child: const OrderLimitNotice(),
                 )),
           const QuoteNotice(padding: EdgeInsets.only(bottom: 14)),
-          _sectionCard(
+          Obx(() => SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(
+                        value: 'delivery',
+                        label: Text('Delivery'),
+                        icon: Icon(Icons.delivery_dining_outlined)),
+                    ButtonSegment(
+                        value: 'pickup',
+                        label: Text('Pickup'),
+                        icon: Icon(Icons.storefront_outlined)),
+                  ],
+                  selected: {controller.cart.orderType.value},
+                  onSelectionChanged: (v) => controller.cart.setType(v.first),
+                ),
+              )),
+          SizedBox(height: 14.h),
+          Obx(() => controller.cart.isPickup
+              ? _sectionCard(
+                  title: 'Collect from',
+                  icon: Icons.storefront_outlined,
+                  child: Text(
+                      [
+                        controller.cart.restaurant.value?.name,
+                        controller.cart.restaurant.value?.addressLine,
+                        controller.cart.restaurant.value?.city,
+                      ].where((p) => p != null && p.isNotEmpty).join(', '),
+                      style: TextStyle(fontSize: 14.sp, color: _dark)),
+                )
+              : _sectionCard(
             title: 'Delivery address',
             icon: Icons.location_on_outlined,
             trailing: GestureDetector(
@@ -70,6 +101,37 @@ class CheckoutScreen extends GetView<CheckoutController> {
                     ],
                   ],
                 )),
+          )),
+          SizedBox(height: 14.h),
+          _sectionCard(
+            title: 'Time',
+            icon: Icons.schedule_rounded,
+            trailing: GestureDetector(
+              onTap: controller.changeTime,
+              child: Text('Change',
+                  style: TextStyle(
+                      fontSize: 13.sp,
+                      fontWeight: FontWeight.w700,
+                      color: _orange)),
+            ),
+            child: Obx(() => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        switch (controller.cart.scheduledFor.value) {
+                          null => 'As soon as possible',
+                          final slot => slotLabel(slot),
+                        },
+                        style: TextStyle(
+                            fontSize: 14.sp,
+                            fontWeight: FontWeight.w600,
+                            color: _dark)),
+                    if (controller.cart.scheduleError.value.isNotEmpty)
+                      Text(controller.cart.scheduleError.value,
+                          style: TextStyle(
+                              fontSize: 12.sp, color: Colors.red.shade700)),
+                  ],
+                )),
           ),
           SizedBox(height: 14.h),
 
@@ -78,7 +140,11 @@ class CheckoutScreen extends GetView<CheckoutController> {
             icon: Icons.payments_outlined,
             child: Obx(() => Column(
                   children: [
-                    _paymentOption('cod', 'Cash on delivery',
+                    _paymentOption(
+                        'cod',
+                        controller.cart.isPickup
+                            ? 'Cash at the restaurant'
+                            : 'Cash on delivery',
                         Icons.money_rounded),
                     Divider(height: 20.h, color: Colors.grey.shade100),
                     _paymentOption('card', 'Credit / Debit card',

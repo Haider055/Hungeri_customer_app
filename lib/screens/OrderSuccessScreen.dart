@@ -3,6 +3,7 @@ import '../utils/format.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import '../models/OrderModel.dart';
 import '../routes/app_routes.dart';
 
@@ -69,7 +70,12 @@ class OrderSuccessScreen extends StatelessWidget {
                       SizedBox(height: 10.h),
                       // From the quote's delivery estimate; hidden rather
                       // than guessed when there isn't one.
-                      if (order.etaText != null) ...[
+                      if (order.scheduledFor != null) ...[
+                        _row('Ordered for',
+                            DateFormat('EEE d MMM, h:mm a')
+                                .format(order.scheduledFor!)),
+                        SizedBox(height: 10.h),
+                      ] else if (!order.isPickup && order.etaText != null) ...[
                         _row('Estimated delivery', order.etaText!),
                         SizedBox(height: 10.h),
                       ],
