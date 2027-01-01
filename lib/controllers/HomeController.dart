@@ -5,7 +5,8 @@ import 'package:devstine_customer/models/CategoryModel.dart';
 import 'package:devstine_customer/models/RestaurantModel.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../models/SavedAddress.dart';
+import '../services/address_book.dart';
 import '../routes/app_routes.dart';
 
 class HomeController extends GetxController {
@@ -24,7 +25,6 @@ class HomeController extends GetxController {
   final RxBool isLoading = true.obs;
   final RxString error = ''.obs;
   final RxInt selectedCategoryIndex = 0.obs;
-  late SharedPreferences pref;
 
   /// Cuisine chips: "All" first, then GET /cuisines.
   final RxList<CategoryModel> categories = <CategoryModel>[].obs;
@@ -44,11 +44,8 @@ class HomeController extends GetxController {
   final GlobalKey restaurantsSectionKey = GlobalKey();
 
   // Location shown in AppBar
-  // Empty until the customer picks a delivery location.
-  final RxString currentAddress = ''.obs;
-  final RxString currentCity = ''.obs;
-  final RxDouble currentLat = 0.0.obs;
-  final RxDouble currentLng = 0.0.obs;
+  /// Where to deliver; null until the customer picks a place.
+  SavedAddress? get place => AddressBook.to.current.value;
 
   @override
   void onInit() {
@@ -60,8 +57,6 @@ class HomeController extends GetxController {
   Future<void> fetchRestaurants() async {
     try {
       isLoading.value = true;
-      pref = await SharedPreferences.getInstance();
-      currentAddress.value = pref.getString('current_address') ?? '';
       error.value = '';
 
       // Only the main list is required; the chips and carousels are extras
@@ -193,31 +188,10 @@ class HomeController extends GetxController {
     });
   }
 
-  // ── Update location from LocationPickerScreen ─────────────
-  void updateLocation({
-    required String address,
-    required String city,
-    required double lat,
-    required double lng,
-  }) {
-    currentAddress.value = address;
-    currentCity.value = city;
-    currentLat.value = lat;
-    currentLng.value = lng;
-  }
-
   // ── Open location picker ──────────────────────────────────
   Future<void> openLocationPicker() async {
     final result = await Get.toNamed(AppRoutes.locationPicker);
-    if (result == null) return;
-    if (result is Map<String, dynamic>) {
-      currentAddress.value = result['address'] ?? currentAddress.value;
-      currentCity.value = result['city'] ?? currentCity.value;
-      currentLat.value = result['lat'] ?? currentLat.value;
-      currentLng.value = result['lng'] ?? currentLng.value;
-      // Refresh restaurants for new location if needed
-      await fetchRestaurants();
-    }
+    if (result != null) await fetchRestaurants();
   }
 
   // ── Refresh ───────────────────────────────────────────────

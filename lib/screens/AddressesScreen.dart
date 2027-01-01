@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import '../controllers/AddressesController.dart';
+import '../models/SavedAddress.dart';
+import '../widgets/address_form.dart';
 
 class AddressesScreen extends GetView<AddressesController> {
   const AddressesScreen({super.key});
@@ -26,14 +28,16 @@ class AddressesScreen extends GetView<AddressesController> {
                 color: _dark, fontSize: 17.sp, fontWeight: FontWeight.w700)),
       ),
       body: Obx(() {
-        if (controller.isLoading.value) {
+        final addresses = controller.book.addresses;
+        final error = controller.book.error.value;
+        if (controller.book.isLoading.value && addresses.isEmpty) {
           return const Center(child: CircularProgressIndicator());
         }
 
         return Column(
           children: [
             Expanded(
-              child: controller.addresses.isEmpty
+              child: addresses.isEmpty
                   ? Center(
                       child: Padding(
                         padding: EdgeInsets.all(24.r),
@@ -43,7 +47,11 @@ class AddressesScreen extends GetView<AddressesController> {
                             Icon(Icons.location_off_outlined,
                                 size: 56.sp, color: Colors.grey.shade300),
                             SizedBox(height: 14.h),
-                            Text('No saved addresses yet',
+                            Text(
+                                error.isEmpty
+                                    ? 'No saved addresses yet'
+                                    : error,
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
                                     fontSize: 15.sp,
                                     fontWeight: FontWeight.w700,
@@ -54,17 +62,15 @@ class AddressesScreen extends GetView<AddressesController> {
                     )
                   : ListView.separated(
                       padding: EdgeInsets.all(16.r),
-                      itemCount: controller.addresses.length,
+                      itemCount: addresses.length,
                       separatorBuilder: (_, __) => SizedBox(height: 10.h),
                       itemBuilder: (context, i) {
-                        final addr = controller.addresses[i];
+                        final addr = addresses[i];
                         return _AddressCard(
-                          label: addr['label'] ?? 'Address',
-                          address: addr['address'] ?? '',
-                          city: addr['city'] ?? '',
-                          isDefault: addr['isDefault'] == true,
-                          onSetDefault: () => controller.setDefault(i),
-                          onDelete: () => controller.deleteAddress(i),
+                          address: addr,
+                          onEdit: () => controller.edit(addr),
+                          onSetDefault: () => controller.setDefault(addr),
+                          onDelete: () => controller.delete(addr),
                         );
                       },
                     ),
@@ -101,18 +107,14 @@ class AddressesScreen extends GetView<AddressesController> {
 }
 
 class _AddressCard extends StatelessWidget {
-  final String label;
-  final String address;
-  final String city;
-  final bool isDefault;
+  final SavedAddress address;
+  final VoidCallback onEdit;
   final VoidCallback onSetDefault;
   final VoidCallback onDelete;
 
   const _AddressCard({
-    required this.label,
     required this.address,
-    required this.city,
-    required this.isDefault,
+    required this.onEdit,
     required this.onSetDefault,
     required this.onDelete,
   });
@@ -121,16 +123,7 @@ class _AddressCard extends StatelessWidget {
   static const Color _dark = Color(0xFF1A1A1A);
   static const Color _grey = Color(0xFF8A8A8A);
 
-  IconData get _icon {
-    switch (label) {
-      case 'Home':
-        return Icons.home_outlined;
-      case 'Work':
-        return Icons.work_outline;
-      default:
-        return Icons.location_on_outlined;
-    }
-  }
+  bool get isDefault => address.isDefault;
 
   @override
   Widget build(BuildContext context) {
@@ -152,7 +145,7 @@ class _AddressCard extends StatelessWidget {
               color: _orange.withOpacity(0.1),
               borderRadius: BorderRadius.circular(10.r),
             ),
-            child: Icon(_icon, color: _orange, size: 20),
+            child: Icon(addressIcon(address), color: _orange, size: 20),
           ),
           SizedBox(width: 12.w),
           Expanded(
@@ -160,7 +153,7 @@ class _AddressCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(children: [
-                  Text(label,
+                  Text(address.title,
                       style: TextStyle(
                           fontSize: 14.sp, fontWeight: FontWeight.w700, color: _dark)),
                   if (isDefault) ...[
@@ -180,8 +173,11 @@ class _AddressCard extends StatelessWidget {
                   ],
                 ]),
                 SizedBox(height: 4.h),
-                Text('$address${city.isNotEmpty ? ', $city' : ''}',
+                Text(address.oneLine,
                     style: TextStyle(fontSize: 12.sp, color: _grey)),
+                if (address.instructions.isNotEmpty)
+                  Text('Rider: ${address.instructions}',
+                      style: TextStyle(fontSize: 12.sp, color: _grey)),
                 SizedBox(height: 8.h),
                 Row(children: [
                   if (!isDefault)
@@ -194,6 +190,12 @@ class _AddressCard extends StatelessWidget {
                               color: _orange)),
                     ),
                   const Spacer(),
+                  GestureDetector(
+                    onTap: onEdit,
+                    child: Icon(Icons.edit_outlined,
+                        size: 18.sp, color: Colors.grey.shade400),
+                  ),
+                  SizedBox(width: 18.w),
                   GestureDetector(
                     onTap: onDelete,
                     child: Icon(Icons.delete_outline,

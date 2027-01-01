@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 
 import '../routes/app_routes.dart';
 import 'ApiService.dart';
+import 'inbox_service.dart';
 import 'session_service.dart';
 
 /// Push notifications for the customer app.
@@ -157,6 +158,7 @@ class FcmService {
   /// a system notification on the "orders" channel (heads-up, with sound).
   /// iOS already shows a banner (see [init]).
   Future<void> _onForeground(RemoteMessage m) async {
+    if (Get.isRegistered<InboxService>()) InboxService.to.refresh();
     if (!Platform.isAndroid) return;
     final n = m.notification;
     final title = n?.title ?? m.data['title']?.toString();

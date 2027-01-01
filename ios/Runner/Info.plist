@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Flutter Application 1</string>
+	<string>Hungeri</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -22,6 +22,24 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.229652419487-13tscv6n65hkijlhje1v47v2jgsr0gf5</string>
+				<string>app-1-229652419487-ios-f03bea7ed4c71e414d63aa</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Hungeri uses the camera to add a photo to your profile or to a review.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Hungeri uses your location to find restaurants near you and deliver to the right place.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Hungeri uses your photos to add one to your profile or to a review.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

@@ -15,8 +15,7 @@ class OtpScreen extends GetView<AuthController> {
   Widget build(BuildContext context) {
     return AuthPage(
       title: 'Enter the code',
-      subtitle: 'We sent a 6-digit code to ${controller.phone.value}.'
-          '${controller.acceptsAnyCode ? '\nTesting: SMS is off, any 6 digits work.' : ''}',
+      subtitle: 'We sent a 6-digit code to ${controller.phone.value}.',
       children: [
         TextField(
           controller: controller.codeCtrl,

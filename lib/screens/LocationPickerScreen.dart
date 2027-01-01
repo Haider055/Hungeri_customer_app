@@ -1,5 +1,6 @@
 import '../utils/app_colors.dart';
 import 'package:devstine_customer/controllers/LocationController.dart';
+import 'package:devstine_customer/widgets/address_form.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
@@ -334,7 +335,7 @@ class LocationPickerScreen extends GetView<LocationController> {
                           iconColor: Colors.blue,
                           title: 'Use current location',
                           subtitle: 'Detect my GPS location',
-                          isSelected: controller.selectedIndex.value == -1,
+                          isSelected: controller.selected.value == null,
                           onTap: () => controller.selectCurrentLocation(),
                         ),
 
@@ -353,20 +354,15 @@ class LocationPickerScreen extends GetView<LocationController> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 _AddressOption(
-                                  icon: addr['label'] == 'Home'
-                                      ? Icons.home_outlined
-                                      : addr['label'] == 'Work'
-                                          ? Icons.work_outline
-                                          : Icons.location_on_outlined,
+                                  icon: addressIcon(addr),
                                   iconBg: _orange.withOpacity(0.08),
                                   iconColor: _orange,
-                                  title: addr['label'] ?? 'Address',
-                                  subtitle: addr['address'] ?? '',
-                                  isSelected:
-                                      controller.selectedIndex.value == i,
-                                  isDefault: addr['isDefault'] == true,
-                                  onTap: () => controller.selectSavedAddress(i),
-                                  onDelete: () => controller.deleteAddress(i),
+                                  title: addr.title,
+                                  subtitle: addr.oneLine,
+                                  isSelected: controller.selected.value == addr,
+                                  isDefault: addr.isDefault,
+                                  onTap: () => controller.selectSavedAddress(addr),
+                                  onDelete: () => controller.deleteAddress(addr),
                                 ),
                                 if (i < saved.length - 1)
                                   Divider(
@@ -398,7 +394,7 @@ class LocationPickerScreen extends GetView<LocationController> {
                                     color: _dark, size: 20),
                               ),
                               SizedBox(width: 14.w),
-                              Text('Add new address',
+                              Text('Save this address',
                                   style: TextStyle(
                                     fontSize: 14.sp,
                                     fontWeight: FontWeight.w600,

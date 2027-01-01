@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 
 import '../controllers/EditProfileController.dart';
 import '../widgets/auth_widgets.dart';
+import '../widgets/customer_avatar.dart';
 
 class EditProfileScreen extends GetView<EditProfileController> {
   const EditProfileScreen({super.key});
@@ -16,6 +17,29 @@ class EditProfileScreen extends GetView<EditProfileController> {
       showLogo: false,
       subtitle: 'Your phone number signs you in, so there is no password.',
       children: [
+        Obx(() {
+          final url = controller.avatarUrl;
+          final saving = controller.isSavingPhoto.value;
+          return Row(
+            children: [
+              CustomerAvatar(url: url, size: 64.w),
+              TextButton(
+                onPressed: saving ? null : controller.changePhoto,
+                child: Text(saving
+                    ? 'Saving...'
+                    : url == null
+                        ? 'Add a photo'
+                        : 'Change photo'),
+              ),
+              if (url != null && !saving)
+                TextButton(
+                  onPressed: controller.removePhoto,
+                  child: const Text('Remove'),
+                ),
+            ],
+          );
+        }),
+        SizedBox(height: 14.h),
         Obx(() {
           final errs = controller.fieldErrors;
           return Column(

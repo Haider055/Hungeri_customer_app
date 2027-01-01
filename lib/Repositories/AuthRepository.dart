@@ -68,6 +68,16 @@ class EmailLoginResult {
   const EmailLoginResult(this.status, {this.auth, this.phoneHint});
 }
 
+/// What POST /auth/phone/otp-claim answers.
+class OtpClaim {
+  /// The number in +92 form: what the code goes to, and what is verified.
+  final String phone;
+
+  /// False while the server has SMS codes paused: go on with [phone] alone.
+  final bool codeNeeded;
+  const OtpClaim({required this.phone, required this.codeNeeded});
+}
+
 /// The /auth endpoints of the customer API (v1). Customers have no
 /// password: they sign in with their email on a trusted phone, or with
 /// their phone number and an SMS code.
@@ -128,16 +138,31 @@ class AuthRepository {
     }
   }
 
-  /// POST /auth/phone/otp-claim — asks permission before an SMS is sent.
-  /// Returns the number in +92 form, which is what gets the code (and what
-  /// goes to Firebase verifyPhoneNumber). Resend is this call again.
-  Future<String> otpClaim(String phone, {String country = 'PK'}) async {
-    final res = await _api.post(
-      '/auth/phone/otp-claim',
-      {'phone': phone, 'phone_country': country},
-      auth: false,
-    );
-    return res['data']['phone'].toString();
+  /// POST /auth/phone/otp-claim — asks permission before an SMS is sent, and
+  /// says whether one is needed at all. Resend is this call again.
+  Future<OtpClaim> otpClaim(String phone, {String country = 'PK'}) async {
+    try {
+      final res = await _api.post(
+        '/auth/phone/otp-claim',
+        {'phone': phone, 'phone_country': country},
+        auth: false,
+      );
+      return OtpClaim(
+        phone: res['data']['phone'].toString(),
+        codeNeeded: res['data']['otp_required'] != false,
+      );
+    } on ApiException catch (e) {
+      throw switch (e.reason) {
+        'phone_limit' => ApiException(
+            'This number has had all its codes for today. '
+            'Please try again tomorrow.',
+            statusCode: 429),
+        'daily_limit' => ApiException(
+            "We can't send any more codes today. Please try again tomorrow.",
+            statusCode: 429),
+        _ => e,
+      };
+    }
   }
 
   /// POST /auth/phone/verify — signs in (or opens the account).
@@ -229,6 +254,32 @@ class AuthRepository {
     });
     return UserModel.fromJson((res['data'] as Map).cast<String, dynamic>());
   }
+
+  /// PUT /auth/me/phone — with the ID token of an SMS code, or the plain
+  /// number while the server has codes paused (see [otpClaim]).
+  Future<UserModel> updatePhone({String? phone, String? firebaseIdToken}) =>
+      _user(_api.put('/auth/me/phone', {
+        if (firebaseIdToken != null)
+          'firebase_id_token': firebaseIdToken
+        else
+          'phone': phone,
+      }));
+
+  Future<UserModel> uploadAvatar(String path) =>
+      _user(_api.upload('/auth/me/avatar', 'avatar', path));
+
+  Future<UserModel> removeAvatar() => _user(_api.delete('/auth/me/avatar'));
+
+  static Future<UserModel> _user(Future<dynamic> call) async =>
+      UserModel.fromJson(
+          ((await call)['data'] as Map).cast<String, dynamic>());
+
+  /// DELETE /auth/me — closes the account for good. Refused while an order
+  /// is on its way.
+  Future<void> deleteAccount() => _api.delete('/auth/me');
+
+  /// POST /auth/logout-all — signs out and forgets every phone.
+  Future<void> logoutEverywhere() => _api.post('/auth/logout-all', const {});
 
   /// POST /auth/logout — signs out this phone. [keepDevice] true keeps it
   /// trusted for email sign-in ("remember this phone"); otherwise the next

@@ -189,6 +189,29 @@ class ApiService {
     );
   }
 
+  // ── Photo upload ──────────────────────────────────────────
+  /// POSTs the file at [filePath] as the form field [field].
+  Future<dynamic> upload(String path, String field, String filePath) async {
+    final headers = await _buildHeaders()
+      ..remove('Content-Type'); // the form sets its own
+    final url = _url(path);
+    debugPrint('[API] UPLOAD $url');
+    final file = await http.MultipartFile.fromPath(field, filePath);
+
+    return _execute(
+      sentToken: headers.containsKey('Authorization'),
+      () async {
+        final request = http.MultipartRequest('POST', url)
+          ..headers.addAll(headers)
+          ..files.add(file);
+        final sent = await _createClient()
+            .send(request)
+            .timeout(const Duration(seconds: 90));
+        return http.Response.fromStream(sent);
+      },
+    );
+  }
+
   // ── DELETE ────────────────────────────────────────────────
   Future<dynamic> delete(String path, [Map<String, dynamic>? body]) async {
     final headers = await _buildHeaders();

@@ -17,6 +17,8 @@ import 'package:devstine_customer/controllers/RestaurantSearchController.dart';
 import 'package:devstine_customer/controllers/SplashController.dart';
 import 'package:devstine_customer/models/RestaurantModel.dart';
 import 'package:devstine_customer/services/active_orders_service.dart';
+import 'package:devstine_customer/services/address_book.dart';
+import 'package:devstine_customer/services/inbox_service.dart';
 import 'package:get/get.dart';
 
 /// Puts app-lifetime singletons — registered once when the app starts.
@@ -25,6 +27,8 @@ class InitialBinding implements Bindings {
   void dependencies() {
     Get.put<CartController>(CartController(), permanent: true);
     Get.put<ActiveOrdersService>(ActiveOrdersService(), permanent: true);
+    Get.put<AddressBook>(AddressBook(), permanent: true);
+    Get.put<InboxService>(InboxService(), permanent: true);
   }
 }
 

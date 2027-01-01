@@ -5,6 +5,8 @@ import 'package:devstine_customer/models/MenuModel.dart';
 import 'package:devstine_customer/models/RestaurantModel.dart';
 import 'package:devstine_customer/services/ApiService.dart';
 import 'package:devstine_customer/services/active_orders_service.dart';
+import 'package:devstine_customer/services/address_book.dart';
+import 'package:devstine_customer/services/inbox_service.dart';
 import 'package:devstine_customer/services/session_service.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:get/get.dart';
@@ -67,19 +69,28 @@ Map<String, dynamic> quoteJson({Map<String, dynamic>? promotion}) => {
     };
 
 /// Signed in, with an empty phone and the app-wide services in place.
-Future<FakeServer> startApp({Map<String, Object> prefs = const {}}) async {
+Future<FakeServer> startApp(
+    {Map<String, Object> prefs = const {}, bool guest = false}) async {
   Get.testMode = true;
-  FlutterSecureStorage.setMockInitialValues({'auth_token': '1|abc'});
+  FlutterSecureStorage.setMockInitialValues(
+      guest ? {} : {'auth_token': '1|abc'});
   SharedPreferences.setMockInitialValues(prefs);
   final server = FakeServer()..install();
   server.answers['GET /auth/me'] = (_) => FakeServer.json({
         'data': {'id': 'u1', 'first_name': 'Ayesha', 'phone': '+923001234567'}
+      });
+  server.answers['GET /addresses'] = (_) => FakeServer.json({'data': []});
+  server.answers['GET /notifications/unread-count'] = (_) => FakeServer.json({
+        'data': {'unread': 0}
       });
   server.answers['GET /orders'] = (_) => FakeServer.json({'data': []});
   server.answers['POST /orders/quote'] = (_) => FakeServer.json(quoteJson());
   await Get.putAsync<SessionService>(() => SessionService().init());
   Get.put(CartController());
   Get.put(ActiveOrdersService());
+  Get.put(AddressBook());
+  Get.put(InboxService());
+  await AddressBook.to.ready;
   return server;
 }
 

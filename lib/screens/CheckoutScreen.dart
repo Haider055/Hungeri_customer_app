@@ -56,15 +56,16 @@ class CheckoutScreen extends GetView<CheckoutController> {
                   children: [
                     Text(
                         controller.hasAddress
-                            ? controller.deliveryAddress.value
+                            ? controller.place!.oneLine
                             : 'Add a delivery address',
                         style: TextStyle(
                             fontSize: 14.sp,
                             fontWeight: FontWeight.w600,
                             color: controller.hasAddress ? _dark : _orange)),
-                    if (controller.deliveryCity.value.isNotEmpty) ...[
+                    if (controller.place?.instructions.isNotEmpty ??
+                        false) ...[
                       SizedBox(height: 3.h),
-                      Text(controller.deliveryCity.value,
+                      Text('Rider: ${controller.place!.instructions}',
                           style: TextStyle(fontSize: 12.sp, color: _grey)),
                     ],
                   ],

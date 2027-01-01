@@ -89,6 +89,18 @@ class SessionService extends GetxService {
     }
   }
 
+  /// Signs out every phone on the account. Throws if the server didn't.
+  Future<void> signOutEverywhere() async {
+    await FcmService.instance.unregister();
+    try {
+      await _repo.logoutEverywhere();
+    } catch (_) {
+      FcmService.instance.register(); // still signed in here
+      rethrow;
+    }
+    await signOut(callServer: false);
+  }
+
   /// Re-reads the account from GET /auth/me.
   Future<void> refreshUser() async {
     if (!isLoggedIn.value) return;
