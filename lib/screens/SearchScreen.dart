@@ -30,6 +30,16 @@ class SearchScreen extends GetView<RestaurantSearchController> {
                     ? const LinearProgressIndicator(
                         minHeight: 2, color: _yellow, backgroundColor: _bgGrey)
                     : const SizedBox(height: 2)),
+            Obx(() => controller.notDelivering.value
+                ? Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: 16.w, vertical: 6.h),
+                    child: Text(
+                        'These don\'t deliver to your address, but you can '
+                        'collect your order.',
+                        style: TextStyle(fontSize: 12.5.sp, color: _grey)),
+                  )
+                : const SizedBox.shrink()),
             Expanded(child: Obx(_body)),
           ],
         ),

@@ -5,7 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../Repositories/RestaurantRepository.dart';
 import '../models/RestaurantModel.dart';
 import '../routes/app_routes.dart';
+import '../models/SavedAddress.dart';
 import '../services/ApiService.dart';
+import '../services/address_book.dart';
 import 'HomeController.dart';
 
 class RestaurantSearchController extends GetxController {
@@ -31,6 +33,11 @@ class RestaurantSearchController extends GetxController {
   static const int _maxRecent = 8;
   static const String _recentKey = 'recent_searches';
 
+  /// The results don't deliver to the customer's place.
+  final RxBool notDelivering = false.obs;
+
+  /// Where the shown results deliver to; null for anywhere.
+  SavedAddress? _point;
   int _page = 1;
   bool _hasMore = false;
 
@@ -84,10 +91,20 @@ class RestaurantSearchController extends GetxController {
     isLoading.value = true;
     error.value = '';
     try {
-      final page = await _repo.searchRestaurants(q, perPage: _perPage);
+      final place = AddressBook.to.current.value;
+      var page = await _repo.searchRestaurants(q,
+          perPage: _perPage, lat: place?.latitude, lng: place?.longitude);
+      // With a place the server leaves out restaurants that don't deliver
+      // there. If that is all of them, show them anyway and say so.
+      final elsewhere = place != null && page.items.isEmpty;
+      if (elsewhere) {
+        page = await _repo.searchRestaurants(q, perPage: _perPage);
+      }
       if (request != _request) return;
       _page = 1;
       _hasMore = page.hasMore;
+      _point = elsewhere ? null : place;
+      notDelivering.value = elsewhere && page.items.isNotEmpty;
       results.assignAll(page.items);
       searchedFor.value = q;
       if (scrollCtrl.hasClients) scrollCtrl.jumpTo(0);
@@ -113,8 +130,11 @@ class RestaurantSearchController extends GetxController {
     final request = _request;
     isLoadingMore.value = true;
     try {
-      final page =
-          await _repo.searchRestaurants(q, page: _page + 1, perPage: _perPage);
+      final page = await _repo.searchRestaurants(q,
+          page: _page + 1,
+          perPage: _perPage,
+          lat: _point?.latitude,
+          lng: _point?.longitude);
       if (request != _request) return;
       _page++;
       _hasMore = page.hasMore;
@@ -133,6 +153,7 @@ class RestaurantSearchController extends GetxController {
     _request++;
     _pending = null;
     results.clear();
+    notDelivering.value = false;
     searchedFor.value = '';
     error.value = '';
     isLoading.value = false;

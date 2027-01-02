@@ -7,6 +7,7 @@ import '../models/SavedAddress.dart';
 import '../services/active_orders_service.dart';
 import '../services/address_book.dart';
 import '../services/session_service.dart';
+import '../widgets/time_sheet.dart';
 import 'CartController.dart';
 
 class CheckoutController extends GetxController {
@@ -58,6 +59,17 @@ class CheckoutController extends GetxController {
     _priceForAddress();
   }
 
+  Future<void> changeTime() async {
+    final choice = await showTimeSheet(
+      restaurantId: cart.restaurant.value!.id,
+      type: cart.orderType.value,
+      lat: cart.isPickup ? null : place?.latitude,
+      lng: cart.isPickup ? null : place?.longitude,
+      selected: cart.scheduledFor.value,
+    );
+    if (choice != null) cart.setTime(choice.slot);
+  }
+
   Future<void> applyPromo([String? code]) async {
     final c = (code ?? promoController.text).trim();
     if (c.isEmpty) return;
@@ -71,7 +83,7 @@ class CheckoutController extends GetxController {
   Future<void> placeOrder() async {
     if (cart.items.isEmpty || isPlacingOrder.value) return;
     if (!await SessionService.to.ensureSignedIn()) return;
-    if (!hasAddress) {
+    if (!cart.isPickup && !hasAddress) {
       // Signing in just now may have brought a saved address along. Show it
       // before anything is ordered there.
       await book.load();
@@ -154,6 +166,10 @@ class CheckoutController extends GetxController {
         cart.removePromo();
         cart.promoError.value = e.message;
       }
+      if (e.fieldError('scheduled_for') != null) {
+        cart.setTime(null);
+        cart.scheduleError.value = e.message;
+      }
       if (e.fieldError('address_id') != null) {
         // Deleted on another phone: the next try sends the place itself.
         await book.forgetCurrentId();
@@ -181,22 +197,24 @@ class CheckoutController extends GetxController {
     final name = user?.name.trim() ?? '';
     final phone = user?.phone.trim() ?? '';
     final notes = cart.orderNote.trim();
-    final to = place!;
+    final to = cart.isPickup ? null : place!;
+    final time = cart.scheduledFor.value;
     return {
       'restaurant': cart.restaurant.value!.id,
-      'type': 'delivery',
+      'type': cart.orderType.value,
       'payment_method': 'cash', // only cash is accepted for now
       'items': cart.orderItemsPayload,
       // A saved address goes by id, so the server adds the flat number and
       // the directions for the rider itself.
-      if (to.id != null)
-        'address_id': to.id
-      else ...{
+      if (to?.id != null)
+        'address_id': to!.id
+      else if (to != null) ...{
         'address': to.forOrder,
         'latitude': to.latitude,
         'longitude': to.longitude,
       },
       if (cart.promoCode.value.isNotEmpty) 'promo_code': cart.promoCode.value,
+      if (time != null) 'scheduled_for': time,
       if (notes.isNotEmpty) 'notes': notes,
       if (name.isNotEmpty) 'customer_name': name,
       if (phone.isNotEmpty) 'customer_phone': phone,

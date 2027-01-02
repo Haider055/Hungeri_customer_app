@@ -1,5 +1,6 @@
 import '../utils/format.dart';
 import 'OrderTotals.dart';
+import 'ReviewModel.dart';
 
 // Money fields (unit_price, line_total, subtotal, fees, total) are rupees,
 // used exactly as the API sends them, as doubles. tax_percent is percentage
@@ -27,6 +28,8 @@ DateTime? _toDate(dynamic v) =>
     v == null ? null : DateTime.tryParse(v.toString())?.toLocal();
 
 class OrderItemModel {
+  /// The order line's id, which a review's thumbs refer to.
+  final String id;
   final String name;
 
   /// The size sold, e.g. "Large"; null for a dish with one price.
@@ -40,6 +43,7 @@ class OrderItemModel {
   final List<String> options;
 
   const OrderItemModel({
+    this.id = '',
     required this.name,
     this.variant,
     required this.price,
@@ -54,6 +58,7 @@ class OrderItemModel {
   factory OrderItemModel.fromJson(Map<String, dynamic> j) {
     final rawOptions = (j['options'] as List?) ?? const [];
     return OrderItemModel(
+      id: j['id']?.toString() ?? '',
       name: j['name']?.toString() ?? '',
       variant: j['variant']?.toString(),
       price: toMoney(j['unit_price'] ?? j['price']),
@@ -195,6 +200,11 @@ class OrderModel {
   /// this, not off [status].
   final bool canCancel;
   final List<OrderTimelineStep> timeline;
+
+  /// Whether the server takes a review, or a problem report, right now.
+  final bool canReview;
+  final bool canReportIssue;
+  final ReviewModel? review;
   final OrderRider? rider;
   final DateTime createdAt;
   final Map<String, dynamic> restaurant;
@@ -224,6 +234,9 @@ class OrderModel {
     this.etaMax,
     this.canCancel = false,
     this.timeline = const [],
+    this.canReview = false,
+    this.canReportIssue = false,
+    this.review,
     this.rider,
     required this.createdAt,
     required this.restaurant,
@@ -264,6 +277,11 @@ class OrderModel {
       etaMin: minutes is Map ? _toIntOrNull(minutes['min']) : null,
       etaMax: minutes is Map ? _toIntOrNull(minutes['max']) : null,
       canCancel: j['can_cancel'] == true,
+      canReview: j['can_review'] == true,
+      canReportIssue: j['can_report_issue'] == true,
+      review: j['review'] is Map
+          ? ReviewModel.fromJson((j['review'] as Map).cast<String, dynamic>())
+          : null,
       timeline: ((j['timeline'] as List?) ?? const [])
           .whereType<Map>()
           .map((s) => OrderTimelineStep.fromJson(s.cast<String, dynamic>()))
@@ -331,6 +349,9 @@ class OrderModel {
         etaMin: etaMin,
         etaMax: etaMax,
         canCancel: canCancel,
+        canReview: canReview,
+        canReportIssue: canReportIssue,
+        review: review,
         timeline: timeline,
         rider: rider,
         createdAt: createdAt,

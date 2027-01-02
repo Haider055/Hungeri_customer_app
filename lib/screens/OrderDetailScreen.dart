@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../controllers/OrderDetailController.dart';
 import '../models/OrderModel.dart';
 import '../models/OrderTotals.dart';
+import 'RestaurantReviewsScreen.dart' show ReviewBody;
 
 class OrderDetailScreen extends GetView<OrderDetailController> {
   const OrderDetailScreen({super.key});
@@ -125,6 +126,23 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
                   ],
                 ),
               ),
+              if (!order.isActive) ...[
+                SizedBox(height: 14.h),
+                SizedBox(
+                  width: double.infinity,
+                  child: Obx(() => OutlinedButton.icon(
+                        onPressed: controller.isReordering.value
+                            ? null
+                            : controller.orderAgain,
+                        icon: const Icon(Icons.replay_rounded),
+                        label: const Text('Order again'),
+                      )),
+                ),
+              ],
+              if (order.canReview || order.review != null) ...[
+                SizedBox(height: 14.h),
+                _reviewCard(order),
+              ],
               if (order.rider != null) ...[
                 SizedBox(height: 14.h),
                 _riderCard(order.rider!),
@@ -217,10 +235,41 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
                         : order.paymentMethod,
                     style: TextStyle(fontSize: 13.sp, color: _dark)),
               ),
+              // Also for reading the answer to an earlier report.
+              if (order.canReportIssue || !order.isActive) ...[
+                SizedBox(height: 6.h),
+                TextButton.icon(
+                  onPressed: controller.openIssues,
+                  icon: const Icon(Icons.help_outline_rounded),
+                  label: Text(order.canReportIssue
+                      ? 'Report a problem'
+                      : 'Your problem reports'),
+                ),
+              ],
             ],
           ),
         );
       }),
+    );
+  }
+
+  Widget _reviewCard(OrderModel order) {
+    final review = order.review;
+    return _sectionCard(
+      title: review == null ? 'How was it?' : 'Your review',
+      icon: Icons.star_outline_rounded,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (review != null) ReviewBody(review),
+          // The restaurant's answer makes a review final.
+          if (review == null || review.reply == null)
+            TextButton(
+              onPressed: controller.rate,
+              child: Text(review == null ? 'Rate your order' : 'Edit review'),
+            ),
+        ],
+      ),
     );
   }
 

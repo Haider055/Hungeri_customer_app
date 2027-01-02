@@ -6,6 +6,7 @@ import 'package:devstine_customer/models/RestaurantModel.dart';
 import 'package:devstine_customer/services/ApiService.dart';
 import 'package:devstine_customer/services/active_orders_service.dart';
 import 'package:devstine_customer/services/address_book.dart';
+import 'package:devstine_customer/services/favourites_service.dart';
 import 'package:devstine_customer/services/inbox_service.dart';
 import 'package:devstine_customer/services/session_service.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -90,6 +91,7 @@ Future<FakeServer> startApp(
   Get.put(ActiveOrdersService());
   Get.put(AddressBook());
   Get.put(InboxService());
+  Get.put(FavouritesService());
   await AddressBook.to.ready;
   return server;
 }

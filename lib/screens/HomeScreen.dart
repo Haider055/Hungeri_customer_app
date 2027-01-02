@@ -1,6 +1,7 @@
 import '../utils/app_colors.dart';
 import '../models/OrderModel.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:devstine_customer/Repositories/RestaurantRepository.dart';
 import 'package:devstine_customer/controllers/HomeController.dart';
 import 'package:devstine_customer/models/RestaurantModel.dart';
 import 'package:flutter/material.dart';
@@ -72,10 +73,15 @@ class HomeScreen extends GetView<HomeController> {
                           child: _buildActiveOrderBanner(active)),
                     const SliverToBoxAdapter(child: _SearchBar()),
                     SliverToBoxAdapter(child: _buildCategories()),
-                    SliverToBoxAdapter(child: _buildBanner()),
+                    if (controller.deals.isNotEmpty)
+                      SliverToBoxAdapter(child: _buildDeals()),
                     if (controller.popularRestaurants.isNotEmpty)
                       SliverToBoxAdapter(child: _buildPopularSection()),
                     SliverToBoxAdapter(child: _buildSectionHeader()),
+                    SliverToBoxAdapter(child: _buildFilters()),
+                    if (controller.isFilteringCuisine.value)
+                      const SliverToBoxAdapter(
+                          child: LinearProgressIndicator(minHeight: 2)),
 
                     // ✅ No nested Obx — already inside parent Obx
                     if (controller.filteredRestaurants.isEmpty)
@@ -345,11 +351,19 @@ class HomeScreen extends GetView<HomeController> {
           Icon(Icons.search_off_rounded,
               size: 44.sp, color: Colors.grey.shade300),
           SizedBox(height: 12.h),
-          Text('No restaurants found',
+          Text(
+              controller.nothingDelivers
+                  ? 'No restaurants deliver here yet'
+                  : 'No restaurants found',
               style: TextStyle(
                   fontSize: 15.sp, fontWeight: FontWeight.w700, color: _dark)),
           SizedBox(height: 6.h),
-          Text('Try a different category',
+          if (controller.nothingDelivers)
+            TextButton(
+                onPressed: controller.showEverywhere,
+                child: const Text('Show all restaurants'))
+          else
+            Text('Try a different category or fewer filters',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.sp, color: _grey)),
         ],
@@ -357,86 +371,21 @@ class HomeScreen extends GetView<HomeController> {
     );
   }
 
-  // ── Promo banner ──────────────────────────────────────────
-  Widget _buildBanner() {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 8.h),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16.r),
-        child: Container(
-          // A little taller than the tightest content fit, so this doesn't
-          // overflow by a couple of pixels on shorter/denser screens.
-          height: 180.h,
-          decoration: const BoxDecoration(
-            image: DecorationImage(
-              image: NetworkImage(
-                  'https://picsum.photos/seed/dessertbanner/800/400'),
-              fit: BoxFit.cover,
-            ),
-          ),
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  Colors.black.withValues(alpha: 0.65),
-                  Colors.transparent,
-                ],
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-              ),
-            ),
-            padding: EdgeInsets.all(20.r),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                Text(
-                  'Desserts\nfrom Heaven',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 22.sp,
-                    fontWeight: FontWeight.w800,
-                    height: 1.2,
-                  ),
-                ),
-                SizedBox(height: 4.h),
-                Text('Buy 1 Get 1 Extra',
-                    style: TextStyle(color: Colors.white70, fontSize: 12.sp)),
-                SizedBox(height: 10.h),
-                Container(
-                  padding:
-                      EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20.r),
-                  ),
-                  child: Text(
-                    'Try Out Now!',
-                    style: TextStyle(
-                      color: _dark,
-                      fontSize: 12.sp,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  // ── Restaurants with a running deal (GET /restaurants/deals) ──
+  Widget _buildDeals() => _carousel('Deals for you', controller.deals);
 
   // ── Most popular restaurants (horizontal) ───────────────────
-  Widget _buildPopularSection() {
+  Widget _buildPopularSection() =>
+      _carousel('Most Popular', controller.popularRestaurants);
+
+  Widget _carousel(String title, List<RestaurantModel> list) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 12.h),
           child: Text(
-            'Most Popular',
+            title,
             style: TextStyle(
               fontSize: 18.sp,
               fontWeight: FontWeight.w800,
@@ -449,14 +398,74 @@ class HomeScreen extends GetView<HomeController> {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.symmetric(horizontal: 16.w),
-            itemCount: controller.popularRestaurants.length,
+            itemCount: list.length,
             separatorBuilder: (_, __) => SizedBox(width: 12.w),
-            itemBuilder: (context, i) => _PopularRestaurantCard(
-              restaurant: controller.popularRestaurants[i],
-            ),
+            itemBuilder: (context, i) =>
+                _PopularRestaurantCard(restaurant: list[i]),
           ),
         ),
       ],
+    );
+  }
+
+  // ── Sort and filters ──────────────────────────────────────
+  static const _sorts = {
+    null: 'Recommended',
+    'distance': 'Nearest',
+    'rating': 'Top rated',
+    'delivery_time': 'Fastest',
+    'delivery_fee': 'Lowest delivery fee',
+  };
+
+  Widget _buildFilters() {
+    final f = controller.filters.value;
+    RestaurantFilters change(
+            {bool? openNow, bool? freeDelivery, bool? hasDeals}) =>
+        RestaurantFilters(
+            sort: f.sort,
+            openNow: openNow ?? f.openNow,
+            freeDelivery: freeDelivery ?? f.freeDelivery,
+            hasDeals: hasDeals ?? f.hasDeals);
+
+    Widget chip(String label, bool on, RestaurantFilters next) => Padding(
+          padding: EdgeInsets.only(left: 8.w),
+          child: FilterChip(
+            label: Text(label, style: TextStyle(fontSize: 12.sp)),
+            selected: on,
+            selectedColor: _yellow.withValues(alpha: 0.2),
+            onSelected: (_) => controller.setFilters(next),
+          ),
+        );
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 10.h),
+      child: Row(
+        children: [
+          PopupMenuButton<String>(
+            initialValue: f.sort ?? '',
+            onSelected: (sort) => controller.setFilters(RestaurantFilters(
+                sort: sort.isEmpty ? null : sort,
+                openNow: f.openNow,
+                freeDelivery: f.freeDelivery,
+                hasDeals: f.hasDeals)),
+            itemBuilder: (_) => [
+              for (final s in _sorts.entries)
+                // The nearest needs a place to measure from.
+                if (s.key != 'distance' || controller.place != null)
+                  PopupMenuItem(value: s.key ?? '', child: Text(s.value)),
+            ],
+            child: Chip(
+              avatar: Icon(Icons.swap_vert_rounded, size: 16.sp),
+              label: Text(_sorts[f.sort]!, style: TextStyle(fontSize: 12.sp)),
+            ),
+          ),
+          chip('Open now', f.openNow, change(openNow: !f.openNow)),
+          chip('Free delivery', f.freeDelivery,
+              change(freeDelivery: !f.freeDelivery)),
+          chip('Deals', f.hasDeals, change(hasDeals: !f.hasDeals)),
+        ],
+      ),
     );
   }
 
@@ -591,6 +600,15 @@ class _PopularRestaurantCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                if (restaurant.dealBadges.isNotEmpty)
+                  Positioned(
+                    bottom: 8.h,
+                    left: 8.w,
+                    right: 8.w,
+                    child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: DealBadge(restaurant.dealBadges.first)),
+                  ),
                 Positioned(
                   top: 8.h,
                   left: 8.w,
@@ -635,8 +653,7 @@ class _PopularRestaurantCard extends StatelessWidget {
                     SizedBox(width: 3.w),
                     Expanded(
                       child: Text(
-                        '${restaurant.estimatedPrepTime}–'
-                        '${restaurant.estimatedPrepTime + 15} min',
+                        restaurant.timeDisplay,
                         style: TextStyle(fontSize: 10.5.sp, color: _grey),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

@@ -6,7 +6,9 @@ import 'package:devstine_customer/models/RestaurantModel.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import '../models/SavedAddress.dart';
+import '../services/ApiService.dart';
 import '../services/address_book.dart';
+import '../services/session_service.dart';
 import '../routes/app_routes.dart';
 
 class HomeController extends GetxController {
@@ -47,10 +49,52 @@ class HomeController extends GetxController {
   /// Where to deliver; null until the customer picks a place.
   SavedAddress? get place => AddressBook.to.current.value;
 
+  /// Sorting and filters for the "Near You" list.
+  final Rx<RestaurantFilters> filters = const RestaurantFilters().obs;
+
+  /// True once the customer asked to see restaurants that don't deliver to
+  /// their place too.
+  final RxBool showAll = false.obs;
+
+  /// The point to list restaurants for. With one, the server only answers
+  /// with restaurants that deliver there.
+  double? get _lat => showAll.value ? null : place?.latitude;
+  double? get _lng => showAll.value ? null : place?.longitude;
+
+  /// Nothing delivers to the chosen place, filters or not.
+  bool get nothingDelivers =>
+      _lat != null && restaurants.isEmpty && filters.value.isEmpty;
+
+  final List<Worker> _workers = [];
+
   @override
   void onInit() {
     super.onInit();
+    // A new place changes the list; signing in or out changes the hearts.
+    final reload = 0.obs;
+    _workers.addAll([
+      ever(AddressBook.to.current, (place) {
+        final point = (place?.latitude, place?.longitude);
+        if (point == _loadedFor) return;
+        _loadedFor = point;
+        showAll.value = false;
+        reload.value++;
+      }),
+      ever(SessionService.to.isLoggedIn, (_) => reload.value++),
+      debounce(reload, (_) => fetchRestaurants(),
+          time: const Duration(milliseconds: 300)),
+    ]);
     fetchRestaurants();
+  }
+
+  (double?, double?)? _loadedFor;
+
+  @override
+  void onClose() {
+    for (final w in _workers) {
+      w.dispose();
+    }
+    super.onClose();
   }
 
   // ── Fetch restaurants from API ────────────────────────────
@@ -58,14 +102,16 @@ class HomeController extends GetxController {
     try {
       isLoading.value = true;
       error.value = '';
+      await AddressBook.to.ready;
+      _loadedFor = (place?.latitude, place?.longitude);
 
       // Only the main list is required; the chips and carousels are extras
       // and simply stay empty if their call fails.
       final results = await Future.wait<List<dynamic>>([
-        _repo.getPublicRestaurants(),
-        _optional(_repo.getCuisines()),
-        _optional(_repo.getTopRated()),
-        _optional(_repo.getDeals()),
+        _list(),
+        _optional(_repo.getCuisines(lat: _lat, lng: _lng)),
+        _optional(_repo.getTopRated(lat: _lat, lng: _lng)),
+        _optional(_repo.getDeals(lat: _lat, lng: _lng)),
       ]);
 
       restaurants.value = (results[0] as List<RestaurantModel>)
@@ -92,6 +138,32 @@ class HomeController extends GetxController {
     } finally {
       isLoading.value = false;
     }
+  }
+
+  Future<List<RestaurantModel>> _list({String? cuisine}) =>
+      _repo.getPublicRestaurants(
+          cuisine: cuisine, filters: filters.value, lat: _lat, lng: _lng);
+
+  /// Reloads only the "Near You" list.
+  Future<void> setFilters(RestaurantFilters f) async {
+    filters.value = f;
+    isFilteringCuisine.value = true;
+    try {
+      final list = await _list();
+      if (!identical(filters.value, f)) return; // changed again meanwhile
+      restaurants.value = list.where((r) => r.isApproved).toList();
+      await _loadCuisine();
+    } on ApiException catch (e) {
+      if (!identical(filters.value, f)) return;
+      isFilteringCuisine.value = false;
+      Get.snackbar('Could not update the list', e.message,
+          snackPosition: SnackPosition.BOTTOM);
+    }
+  }
+
+  Future<void> showEverywhere() {
+    showAll.value = true;
+    return fetchRestaurants();
   }
 
   Future<List<T>> _optional<T>(Future<List<T>> call) async {
@@ -160,7 +232,7 @@ class HomeController extends GetxController {
     isFilteringCuisine.value = true;
     List<RestaurantModel> fromServer = const [];
     try {
-      fromServer = await _repo.getPublicRestaurants(cuisine: name);
+      fromServer = await _list(cuisine: name);
     } catch (e) {
       debugPrint('[HomeController] cuisine filter failed: $e');
     }
@@ -190,8 +262,8 @@ class HomeController extends GetxController {
 
   // ── Open location picker ──────────────────────────────────
   Future<void> openLocationPicker() async {
-    final result = await Get.toNamed(AppRoutes.locationPicker);
-    if (result != null) await fetchRestaurants();
+    // A new place reloads the list by itself.
+    await Get.toNamed(AppRoutes.locationPicker);
   }
 
   // ── Refresh ───────────────────────────────────────────────

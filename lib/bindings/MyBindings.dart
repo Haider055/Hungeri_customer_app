@@ -18,6 +18,7 @@ import 'package:devstine_customer/controllers/SplashController.dart';
 import 'package:devstine_customer/models/RestaurantModel.dart';
 import 'package:devstine_customer/services/active_orders_service.dart';
 import 'package:devstine_customer/services/address_book.dart';
+import 'package:devstine_customer/services/favourites_service.dart';
 import 'package:devstine_customer/services/inbox_service.dart';
 import 'package:get/get.dart';
 
@@ -29,6 +30,7 @@ class InitialBinding implements Bindings {
     Get.put<ActiveOrdersService>(ActiveOrdersService(), permanent: true);
     Get.put<AddressBook>(AddressBook(), permanent: true);
     Get.put<InboxService>(InboxService(), permanent: true);
+    Get.put<FavouritesService>(FavouritesService(), permanent: true);
   }
 }
 

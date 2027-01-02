@@ -8,6 +8,9 @@ import '../Repositories/OrderRepository.dart';
 import '../services/ApiService.dart';
 import '../services/active_orders_service.dart';
 import '../services/realtime_service.dart';
+import '../services/reorder.dart';
+import '../screens/OrderIssuesScreen.dart';
+import '../screens/RateOrderScreen.dart';
 
 class OrderDetailController extends GetxController {
   final String orderId;
@@ -180,6 +183,26 @@ class OrderDetailController extends GetxController {
     } finally {
       isCancelling.value = false;
     }
+  }
+
+  final RxBool isReordering = false.obs;
+
+  Future<void> orderAgain() async {
+    if (isReordering.value) return;
+    isReordering.value = true;
+    await reorder(orderId);
+    isReordering.value = false;
+  }
+
+  Future<void> rate() async {
+    final saved =
+        await Get.to<bool>(() => RateOrderScreen(order: order.value!));
+    if (saved == true) await refreshOrder();
+  }
+
+  Future<void> openIssues() async {
+    await Get.to(() => OrderIssuesScreen(order: order.value!));
+    await refreshOrder();
   }
 
   Future<void> callRider() async {

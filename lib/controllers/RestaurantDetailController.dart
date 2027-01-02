@@ -4,6 +4,8 @@ import '../Repositories/RestaurantRepository.dart';
 import '../models/CartModel.dart';
 import '../models/MenuModel.dart';
 import '../models/RestaurantModel.dart';
+import '../services/ApiService.dart';
+import '../services/address_book.dart';
 import 'CartController.dart';
 
 class RestaurantDetailController extends GetxController {
@@ -42,21 +44,18 @@ class RestaurantDetailController extends GetxController {
       isLoading.value = true;
       error.value = '';
 
-      if (initialRestaurant == null) {
-        error.value = 'Restaurant not found.';
-        return;
-      }
       restaurant.value = initialRestaurant;
-
-      final menuJson = await _repo.getMenu(restaurantId);
-      categories.value = menuJson
-          .map((c) => MenuCategoryModel.fromJson(c))
-          .where((c) => c.isActive)
-          .toList();
+      final place = AddressBook.to.current.value;
+      final (fresh, menu) = await _repo.getWithMenu(restaurantId,
+          lat: place?.latitude, lng: place?.longitude);
+      restaurant.value = fresh;
+      categories.value = menu.where((c) => c.isActive).toList();
       categoryKeys = List.generate(categories.length, (_) => GlobalKey());
       tabKeys = List.generate(categories.length, (_) => GlobalKey());
     } catch (e) {
-      error.value = 'Could not load the menu. Please try again.';
+      error.value = e is ApiException && e.statusCode == 404
+          ? 'This restaurant isn\'t taking orders right now.'
+          : 'Could not load the menu. Please try again.';
     } finally {
       isLoading.value = false;
     }

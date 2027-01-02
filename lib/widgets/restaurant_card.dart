@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 
 import '../models/RestaurantModel.dart';
 import '../routes/app_routes.dart';
+import 'favourite_button.dart';
 
 /// The restaurant card from the home screen's list: cover image, name,
 /// rating, cuisines, time and delivery fee. Also used by the search screen
@@ -60,27 +61,13 @@ class RestaurantCard extends StatelessWidget {
                   ),
                 ),
 
-                // Special Offer badge
-                Positioned(
-                  top: 12.h,
-                  right: 12.w,
-                  child: Container(
-                    padding:
-                        EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF34C759),
-                      borderRadius: BorderRadius.circular(8.r),
-                    ),
-                    child: Text(
-                      'Special Offer',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.sp,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                // The restaurant's own running deal, if it has one.
+                if (restaurant.dealBadges.isNotEmpty)
+                  Positioned(
+                    top: 12.h,
+                    left: 12.w,
+                    child: DealBadge(restaurant.dealBadges.first),
                   ),
-                ),
 
                 // Closed overlay
                 if (!restaurant.isActive)
@@ -108,6 +95,11 @@ class RestaurantCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                Positioned(
+                  top: 6.h,
+                  right: 6.w,
+                  child: FavouriteButton(restaurant),
+                ),
               ],
             ),
             SizedBox(height: 8.h),
@@ -160,8 +152,7 @@ class RestaurantCard extends StatelessWidget {
                     Icon(Icons.access_time_rounded, size: 13.sp, color: _grey),
                     SizedBox(width: 3.w),
                     Text(
-                      '${restaurant.estimatedPrepTime}–'
-                      '${restaurant.estimatedPrepTime + 15} min',
+                      restaurant.timeDisplay,
                       style: TextStyle(fontSize: 12.sp, color: _grey),
                     ),
                     SizedBox(width: 12.w),
@@ -181,4 +172,27 @@ class RestaurantCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "Rs 150 off" on a restaurant's picture.
+class DealBadge extends StatelessWidget {
+  const DealBadge(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+        decoration: BoxDecoration(
+          color: const Color(0xFF34C759),
+          borderRadius: BorderRadius.circular(8.r),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 11.sp,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
 }

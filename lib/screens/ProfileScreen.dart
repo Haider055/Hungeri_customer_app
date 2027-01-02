@@ -7,6 +7,7 @@ import '../controllers/MainController.dart';
 import '../routes/app_routes.dart';
 import '../services/inbox_service.dart';
 import '../widgets/customer_avatar.dart';
+import 'FavouritesScreen.dart';
 
 class ProfileScreen extends GetView<ProfileController> {
   const ProfileScreen({super.key});
@@ -101,6 +102,11 @@ class ProfileScreen extends GetView<ProfileController> {
               icon: Icons.location_on_outlined,
               label: 'Saved addresses',
               onTap: () => Get.toNamed(AppRoutes.addresses),
+            ),
+            _MenuTile(
+              icon: Icons.favorite_border_rounded,
+              label: 'Favourites',
+              onTap: () => Get.to(() => const FavouritesScreen()),
             ),
             _MenuTile(
               icon: Icons.notifications_outlined,
