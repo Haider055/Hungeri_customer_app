@@ -103,12 +103,16 @@ class RestaurantDetailController extends GetxController {
     MenuItemModel item, {
     int quantity = 1,
     String? note,
+    MenuVariantModel? variant,
     List<SelectedOptionRound> selections = const [],
   }) async {
     final r = restaurant.value;
     if (r == null) return;
     await cart.addItem(item, r,
-        quantity: quantity, note: note, selections: selections);
+        quantity: quantity,
+        note: note,
+        variant: variant,
+        selections: selections);
   }
 
   @override

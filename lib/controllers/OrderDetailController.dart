@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/OrderModel.dart';
@@ -14,21 +14,22 @@ class OrderDetailController extends GetxController {
   final OrderModel? initial;
   OrderDetailController(this.orderId, {this.initial});
 
-  /// Live updates arrive over the socket (private-orders.{id}); it only says
-  /// *that* the order changed, so each event triggers a re-fetch of
-  /// GET /orders/{id}. Polling stays as a fallback: every 15 s while the
+  /// Live updates arrive over the socket (private-orders.{id}).
+  /// `order.updated` only says *that* the order changed, so it triggers a
+  /// re-fetch of GET /orders/{id}; `rider.location` moves the rider as is.
+  /// Polling stays as a fallback: every 15 s while the
   /// socket is down, at most once a minute while it's up.
   static const Duration _pollTick = Duration(seconds: 15);
   static const Duration _pollWhileLive = Duration(seconds: 60);
 
-  /// Rider location events can come every few seconds — re-fetch at most
-  /// this often.
+  /// Events can come in bursts — re-fetch at most this often.
   static const Duration _minGap = Duration(seconds: 3);
 
   final Rxn<OrderModel> order = Rxn<OrderModel>();
   final _repo = OrderRepository();
   final RxBool isLoading = true.obs;
   final RxString error = ''.obs;
+  final RxBool isCancelling = false.obs;
   Timer? _poll;
   Timer? _eventFetch;
   bool _fetching = false;
@@ -74,8 +75,16 @@ class OrderDetailController extends GetxController {
 
   Future<void> _watchLive() async {
     if (order.value?.isActive != true || _stopWatching != null) return;
-    final stop = await RealtimeService.instance.watchOrder(orderId, (event) {
+    final stop = await RealtimeService.instance.watchOrder(orderId, (event, data) {
       debugPrint('[OrderDetail] live: $event');
+      final current = order.value;
+      final rider = current?.rider;
+      if (event == 'rider.location' &&
+          rider != null &&
+          data['latitude'] != null) {
+        order.value = current!.withRider(rider.movedTo(data));
+        return;
+      }
       _fetchSoon();
     });
     if (_closed) {
@@ -129,6 +138,48 @@ class OrderDetailController extends GetxController {
       if (live && since < _pollWhileLive) return;
       _quietFetch();
     });
+  }
+
+  /// Cancels while the restaurant hasn't answered. If it answered in the
+  /// meantime the server refuses, and the order is read again.
+  Future<void> cancelOrder() async {
+    if (isCancelling.value || order.value?.canCancel != true) return;
+    final reason = TextEditingController();
+    final confirmed = await Get.dialog<bool>(AlertDialog(
+      title: const Text('Cancel this order?'),
+      content: TextField(
+        controller: reason,
+        maxLength: 300,
+        decoration: const InputDecoration(hintText: 'Reason (optional)'),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Get.back(result: false),
+            child: const Text('Keep order')),
+        TextButton(
+          onPressed: () => Get.back(result: true),
+          child:
+              const Text('Cancel order', style: TextStyle(color: Colors.red)),
+        ),
+      ],
+    ));
+    if (confirmed != true) return;
+
+    isCancelling.value = true;
+    try {
+      final data =
+          await _repo.cancelOrder(orderId, reason: reason.text.trim());
+      if (_closed) return;
+      order.value = OrderModel.fromJson(data);
+      ActiveOrdersService.to.updateOrder(data);
+      _stopLive();
+    } on ApiException catch (e) {
+      Get.snackbar('Could not cancel', e.message,
+          snackPosition: SnackPosition.BOTTOM);
+      await refreshOrder();
+    } finally {
+      isCancelling.value = false;
+    }
   }
 
   Future<void> callRider() async {

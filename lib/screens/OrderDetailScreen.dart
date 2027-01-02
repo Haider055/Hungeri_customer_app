@@ -24,6 +24,10 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
     _Step('On the way', Icons.delivery_dining_rounded),
     _Step('Delivered', Icons.home_rounded),
   ];
+  static final List<_Step> _pickupSteps = [
+    ..._steps.take(4),
+    const _Step('Collected', Icons.home_rounded),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -81,6 +85,14 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
                             style: TextStyle(fontSize: 11.sp, color: _grey)),
                       ],
                     ),
+                    if (order.isActive && _arrival(order) != null) ...[
+                      SizedBox(height: 6.h),
+                      Text(_arrival(order)!,
+                          style: TextStyle(
+                              fontSize: 13.sp,
+                              fontWeight: FontWeight.w600,
+                              color: _dark)),
+                    ],
                     SizedBox(height: 16.h),
                     if (order.isCancelled) ...[
                       _cancelledBanner(order),
@@ -93,6 +105,23 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
                       _serverTimeline(order.timeline)
                     else if (!order.isCancelled)
                       _statusTimeline(order),
+                    if (order.canCancel) ...[
+                      SizedBox(height: 12.h),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton(
+                          onPressed: controller.isCancelling.value
+                              ? null
+                              : controller.cancelOrder,
+                          style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red.shade700,
+                              side: BorderSide(color: Colors.red.shade200)),
+                          child: Text(controller.isCancelling.value
+                              ? 'Cancelling…'
+                              : 'Cancel order'),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -119,8 +148,13 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
                                     Text('${i.quantity}x ${i.name}',
                                         style: TextStyle(
                                             fontSize: 13.sp, color: _dark)),
-                                    if (i.options.isNotEmpty)
-                                      Text(i.options.join(', '),
+                                    if (i.variant != null ||
+                                        i.options.isNotEmpty)
+                                      Text(
+                                          [
+                                            if (i.variant != null) i.variant!,
+                                            ...i.options
+                                          ].join(', '),
                                           style: TextStyle(
                                               fontSize: 11.sp, color: _grey)),
                                   ],
@@ -151,7 +185,7 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
                 ),
               ),
               SizedBox(height: 14.h),
-              _sectionCard(
+              if (!order.isPickup) _sectionCard(
                 title: 'Delivery address',
                 icon: Icons.location_on_outlined,
                 child: Text(
@@ -177,7 +211,9 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
                 icon: Icons.payments_outlined,
                 child: Text(
                     const ['cod', 'cash'].contains(order.paymentMethod)
-                        ? 'Cash on delivery'
+                        ? (order.isPickup
+                            ? 'Cash at the restaurant'
+                            : 'Cash on delivery')
                         : order.paymentMethod,
                     style: TextStyle(fontSize: 13.sp, color: _dark)),
               ),
@@ -186,6 +222,18 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
         );
       }),
     );
+  }
+
+  /// "Arriving around 8:15 PM", or the chosen time for an order ahead.
+  static String? _arrival(OrderModel order) {
+    final at = order.scheduledFor ?? order.promisedAt;
+    if (at == null) return null;
+    final now = DateTime.now();
+    final today =
+        at.year == now.year && at.month == now.month && at.day == now.day;
+    final time = DateFormat(today ? 'h:mm a' : 'EEE d MMM, h:mm a').format(at);
+    if (order.scheduledFor != null) return 'Scheduled for $time';
+    return order.isPickup ? 'Ready around $time' : 'Arriving around $time';
   }
 
   static IconData _iconFor(String key) {
@@ -323,8 +371,7 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
               borderRadius: BorderRadius.circular(12.r),
               child: SizedBox(
                 height: 170.h,
-                // Rebuilt when the rider moves (the order is re-fetched
-                // every few seconds while it's on its way).
+                // Rebuilt when the rider moves.
                 child: GoogleMap(
                   key: ValueKey('${rider.latitude},${rider.longitude}'),
                   liteModeEnabled: true,
@@ -345,8 +392,14 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
                 ),
               ),
             ),
+            SizedBox(height: 8.h),
+            Text(rider.progressText,
+                style: TextStyle(
+                    fontSize: 12.5.sp,
+                    fontWeight: FontWeight.w600,
+                    color: _dark)),
             if (rider.locationAt != null) ...[
-              SizedBox(height: 6.h),
+              SizedBox(height: 4.h),
               Text(
                   'Location updated ${DateFormat('h:mm a').format(rider.locationAt!)}',
                   style: TextStyle(fontSize: 11.sp, color: _grey)),
@@ -369,9 +422,21 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
           const Icon(Icons.cancel_outlined, color: Colors.red, size: 20),
           SizedBox(width: 10.w),
           Expanded(
-            child: Text(
-              order.cancellationReason ?? 'This order was cancelled.',
-              style: TextStyle(fontSize: 12.5.sp, color: Colors.red.shade700),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(order.endedTitle,
+                    style: TextStyle(
+                        fontSize: 13.sp,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.red.shade700)),
+                if (order.endedDetail != null) ...[
+                  SizedBox(height: 2.h),
+                  Text(order.endedDetail!,
+                      style: TextStyle(
+                          fontSize: 12.5.sp, color: Colors.red.shade700)),
+                ],
+              ],
             ),
           ),
         ],
@@ -381,10 +446,12 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
 
   Widget _statusTimeline(OrderModel order) {
     final currentStep = order.statusStep;
+    // Collecting it is the last step of a pickup order.
+    final steps = order.isPickup ? _pickupSteps : _steps;
     return Column(
-      children: List.generate(_steps.length, (i) {
+      children: List.generate(steps.length, (i) {
         final done = i <= currentStep;
-        final isLast = i == _steps.length - 1;
+        final isLast = i == steps.length - 1;
         return IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -398,7 +465,7 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
                       color: done ? _orange : Colors.grey.shade200,
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(_steps[i].icon,
+                    child: Icon(steps[i].icon,
                         size: 15.sp,
                         color: done ? Colors.white : Colors.grey.shade400),
                   ),
@@ -415,7 +482,7 @@ class OrderDetailScreen extends GetView<OrderDetailController> {
               Expanded(
                 child: Padding(
                   padding: EdgeInsets.only(bottom: isLast ? 0 : 20.h, top: 4.h),
-                  child: Text(_steps[i].label,
+                  child: Text(steps[i].label,
                       style: TextStyle(
                           fontSize: 13.5.sp,
                           fontWeight: done ? FontWeight.w700 : FontWeight.w500,

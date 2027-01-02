@@ -11,6 +11,7 @@ import '../models/OrderQuote.dart';
 import '../models/OrderTotals.dart';
 import '../models/RestaurantModel.dart';
 import '../services/ApiService.dart';
+import '../services/checkout_attempt.dart';
 
 /// Global, app-lifetime cart — registered once via InitialBinding so it
 /// survives navigation between Home / Restaurant / Cart / Checkout.
@@ -22,6 +23,8 @@ import '../services/ApiService.dart';
 /// per-restaurant VAT, free-delivery deals and the pickup rule. The cart is
 /// re-quoted whenever it or the delivery location changes.
 class CartController extends GetxController {
+  static CartController get to => Get.find<CartController>();
+
   final RxList<CartItem> items = <CartItem>[].obs;
   final Rxn<RestaurantModel> restaurant = Rxn<RestaurantModel>();
 
@@ -33,6 +36,20 @@ class CartController extends GetxController {
 
   /// Set when the last quote request failed (network etc.).
   final RxString quoteError = ''.obs;
+
+  /// Promo code applied to this cart; empty for none. Deals without a code
+  /// are applied by the server on its own.
+  final RxString promoCode = ''.obs;
+
+  /// Why the last code was refused, ready to show.
+  final RxString promoError = ''.obs;
+
+  /// Note for the restaurant. Kept with the cart so that leaving checkout and
+  /// coming back sends the same order.
+  String orderNote = '';
+
+  /// One-time key for placing this cart (see [CheckoutAttempt]).
+  final CheckoutAttempt attempt = CheckoutAttempt();
 
   double? _lat;
   double? _lng;
@@ -47,7 +64,7 @@ class CartController extends GetxController {
   bool get isEmpty => items.isEmpty;
 
   String get _cartKey => jsonEncode(
-      [restaurant.value?.id, orderItemsPayload, _lat, _lng]);
+      [restaurant.value?.id, orderItemsPayload, _lat, _lng, promoCode.value]);
 
   /// The quote, only if it was priced for exactly this cart and address —
   /// never an older cart's numbers. Null while a fresh one is on its way.
@@ -85,6 +102,7 @@ class CartController extends GetxController {
         final note = c.note?.trim() ?? '';
         return {
           'item': c.item.id,
+          if (c.variant != null) 'variant': c.variant!.id,
           'quantity': c.quantity,
           if (note.isNotEmpty) 'notes': note,
           if (modifiers.isNotEmpty) 'modifiers': modifiers,
@@ -114,6 +132,20 @@ class CartController extends GetxController {
     _lat = lat;
     _lng = lng;
     _scheduleQuote(immediate: true);
+  }
+
+  /// Prices the cart with [code]. A refused code is dropped again and the
+  /// reason lands in [promoError].
+  Future<void> applyPromo(String code) {
+    promoError.value = '';
+    promoCode.value = code.trim();
+    return refreshQuote();
+  }
+
+  void removePromo() {
+    promoError.value = '';
+    promoCode.value = '';
+    refreshQuote();
   }
 
   /// Ask the server for a fresh price now (e.g. when Checkout opens).
@@ -154,6 +186,7 @@ class CartController extends GetxController {
         items: orderItemsPayload,
         latitude: _lat,
         longitude: _lng,
+        promoCode: promoCode.value.isEmpty ? null : promoCode.value,
       );
       if (seq != _quoteSeq) return; // a newer request has replaced this one
       _quotedFor = pricedFor;
@@ -161,6 +194,14 @@ class CartController extends GetxController {
       quoteError.value = '';
     } catch (e) {
       if (seq != _quoteSeq) return;
+      // The code is the problem, not the cart: drop it and price without.
+      final badCode = e is ApiException ? e.fieldError('promo_code') : null;
+      if (badCode != null && promoCode.value.isNotEmpty) {
+        promoCode.value = '';
+        promoError.value = badCode;
+        _scheduleQuote(immediate: true);
+        return;
+      }
       // A 422 means the cart itself was refused — show the server's words.
       quoteError.value = e is ApiException
           ? e.message
@@ -221,7 +262,7 @@ class CartController extends GetxController {
       ),
     );
     if (confirmed == true) {
-      items.clear();
+      clear();
       restaurant.value = r;
       return true;
     }
@@ -233,13 +274,18 @@ class CartController extends GetxController {
     RestaurantModel r, {
     int quantity = 1,
     String? note,
+    MenuVariantModel? variant,
     List<SelectedOptionRound> selections = const [],
   }) async {
     final ok = await _ensureSameRestaurant(r);
     if (!ok) return;
 
-    final candidate =
-        CartItem(item: item, quantity: quantity, note: note, selections: selections);
+    final candidate = CartItem(
+        item: item,
+        variant: variant,
+        quantity: quantity,
+        note: note,
+        selections: selections);
     final idx = items.indexWhere((c) =>
         c.item.id == item.id &&
         (c.note ?? '') == (note ?? '') &&
@@ -271,5 +317,8 @@ class CartController extends GetxController {
   void clear() {
     items.clear();
     restaurant.value = null;
+    promoCode.value = '';
+    promoError.value = '';
+    orderNote = '';
   }
 }

@@ -11,6 +11,10 @@ class OrdersController extends GetxController {
   final RxBool isLoading = true.obs;
   final RxString error = ''.obs;
 
+  final RxBool hasMore = false.obs;
+  final RxBool isLoadingMore = false.obs;
+  int _page = 1;
+
   final SessionService session = SessionService.to;
 
   @override
@@ -24,6 +28,7 @@ class OrdersController extends GetxController {
   Future<void> fetchOrders() async {
     if (!session.isLoggedIn.value) {
       orders.clear();
+      hasMore.value = false;
       error.value = '';
       isLoading.value = false;
       return;
@@ -31,7 +36,10 @@ class OrdersController extends GetxController {
     try {
       isLoading.value = true;
       error.value = '';
-      final data = await _repo.getOrders();
+      final page = await _repo.getOrdersPage(1);
+      final data = page.items;
+      _page = 1;
+      hasMore.value = page.hasMore;
       ActiveOrdersService.to.syncFrom(data);
       orders.value = data.map((o) => OrderModel.fromJson(o)).toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -39,6 +47,28 @@ class OrdersController extends GetxController {
       error.value = e is ApiException ? e.message : 'Could not load your orders.';
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  /// The next 20 older orders.
+  Future<void> loadMore() async {
+    if (!hasMore.value || isLoading.value || isLoadingMore.value) return;
+    isLoadingMore.value = true;
+    try {
+      final page = await _repo.getOrdersPage(_page + 1);
+      _page++;
+      hasMore.value = page.hasMore;
+      // A new order since page 1 shifts the pages, so the same one can
+      // come back.
+      final seen = orders.map((o) => o.id).toSet();
+      orders.addAll(page.items
+          .map(OrderModel.fromJson)
+          .where((o) => seen.add(o.id)));
+    } on ApiException catch (e) {
+      Get.snackbar('Could not load older orders', e.message,
+          snackPosition: SnackPosition.BOTTOM);
+    } finally {
+      isLoadingMore.value = false;
     }
   }
 

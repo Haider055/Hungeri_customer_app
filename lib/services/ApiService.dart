@@ -62,12 +62,17 @@ class ApiService {
   /// listens and signs the customer out locally.
   static void Function()? onUnauthorized;
 
+  /// Stands in for the network in tests.
+  @visibleForTesting
+  static http.Client? testClient;
+
   static const Duration _timeout = Duration(seconds: 30);
 
   // ── HTTP client ───────────────────────────────────────────
   // In debug: bypass SSL (for local/staging servers with self-signed certs)
   // In release: strict SSL — never bypass in production
   http.Client _createClient() {
+    if (testClient != null) return testClient!;
     if (kDebugMode) {
       final httpClient = HttpClient()
         ..badCertificateCallback =
