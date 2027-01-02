@@ -6,8 +6,10 @@ import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import '../models/SavedAddress.dart';
+import '../services/address_book.dart';
 import '../utils/app_constants.dart';
+import '../widgets/address_form.dart';
 
 class LocationController extends GetxController {
   // ── Map ───────────────────────────────────────────────────
@@ -56,25 +58,31 @@ class LocationController extends GetxController {
   final RxBool isReverseGeocoding = false.obs;
   final RxBool isConfirming = false.obs;
 
-  // -1 = current location (GPS pin), 0+ = saved address index
-  final RxInt selectedIndex = (-1).obs;
+  /// The saved address that is picked, or null for the pin on the map.
+  final Rxn<SavedAddress> selected = Rxn<SavedAddress>();
 
-  // Saved addresses list — loaded from SharedPreferences
-  // Each item: { label, address, city, lat, lng, isDefault }
-  final RxList<Map<String, dynamic>> savedAddresses =
-      <Map<String, dynamic>>[].obs;
+  final AddressBook book = AddressBook.to;
+  List<SavedAddress> get savedAddresses => book.addresses;
 
   final RxList<Map<String, dynamic>> suggestions = <Map<String, dynamic>>[].obs;
-
-  static const String _savedKey = 'saved_addresses';
-  static const String _currentKey = 'current_address';
 
   @override
   void onInit() {
     super.onInit();
-    _loadSavedAddresses();
-    _loadCurrentLocation();
-    goToMyLocation();
+    final c = book.current.value;
+    if (c == null || !isInSargodha(c.latitude, c.longitude)) {
+      goToMyLocation();
+      return;
+    }
+    _showPlace(c);
+    if (c.id != null) selected.value = c;
+  }
+
+  void _showPlace(SavedAddress a) {
+    selectedAddress.value = a.addressLine;
+    selectedCity.value = a.city;
+    lat.value = a.latitude;
+    lng.value = a.longitude;
   }
 
   @override
@@ -84,159 +92,75 @@ class LocationController extends GetxController {
     super.onClose();
   }
 
-  // ── Load saved addresses from SharedPreferences ───────────
-  Future<void> _loadSavedAddresses() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_savedKey);
-    if (raw != null) {
-      final list = jsonDecode(raw) as List<dynamic>;
-      savedAddresses.value = list.cast<Map<String, dynamic>>();
-    }
-  }
-
-  // ── Load last used location ───────────────────────────────
-  Future<void> _loadCurrentLocation() async {
-    final prefs = await SharedPreferences.getInstance();
-    final address = prefs.getString('current_address') ?? '';
-    if (address.isNotEmpty) {
-      final savedLat = prefs.getDouble('current_lat') ?? sargodhaLat;
-      final savedLng = prefs.getDouble('current_lng') ?? sargodhaLng;
-      if (!isInSargodha(savedLat, savedLng)) return; // stale non-Sargodha pick
-      selectedAddress.value = address;
-      selectedCity.value = prefs.getString('current_city') ?? '';
-      lat.value = savedLat;
-      lng.value = savedLng;
-    }
-  }
-
-  // ── Save addresses to SharedPreferences ───────────────────
-  Future<void> _persistAddresses() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_savedKey, jsonEncode(savedAddresses.toList()));
-  }
-
   // ── Select current location (GPS pin) ────────────────────
   void selectCurrentLocation() {
-    selectedIndex.value = -1;
+    selected.value = null;
     goToMyLocation();
   }
 
   // ── Select a saved address ────────────────────────────────
-  void selectSavedAddress(int index) {
-    final addr = savedAddresses[index];
-    selectedIndex.value = index;
-    selectedAddress.value = addr['address'] ?? '';
-    selectedCity.value = addr['city'] ?? '';
-    lat.value = double.tryParse(addr['lat'].toString()) ?? lat.value;
-    lng.value = double.tryParse(addr['lng'].toString()) ?? lng.value;
-
-    // Animate map to saved address
+  void selectSavedAddress(SavedAddress a) {
+    selected.value = a;
+    _showPlace(a);
     _mapController?.animateCamera(
-      CameraUpdate.newLatLngZoom(LatLng(lat.value, lng.value), 16),
+      CameraUpdate.newLatLngZoom(LatLng(a.latitude, a.longitude), 16),
     );
   }
 
   // ── Delete a saved address ────────────────────────────────
-  void deleteAddress(int index) {
-    Get.dialog(
-      AlertDialog(
-        title: const Text('Delete address'),
-        content: const Text('Are you sure you want to remove this address?'),
-        actions: [
-          TextButton(onPressed: Get.back, child: const Text('Cancel')),
-          TextButton(
-            onPressed: () {
-              Get.back();
-              savedAddresses.removeAt(index);
-              if (selectedIndex.value == index) {
-                selectedIndex.value = -1;
-              }
-              _persistAddresses();
-            },
-            child: const Text('Delete', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
+  Future<void> deleteAddress(SavedAddress a) async {
+    if (await confirmDeleteAddress(a) && selected.value == a) {
+      selected.value = null;
+    }
   }
 
   // ── Add new address (save current pin as new address) ─────
-  void addNewAddress() {
+  Future<void> addNewAddress() async {
     if (selectedAddress.value.isEmpty) {
       Get.snackbar('No location selected', 'Move the map to a location first.',
           snackPosition: SnackPosition.BOTTOM);
       return;
     }
-
-    // Show label picker dialog
-    final labels = ['Home', 'Work', 'Other'];
-    Get.dialog(
-      AlertDialog(
-        title: const Text('Save as'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: labels
-              .map((label) => ListTile(
-                    leading: Icon(label == 'Home'
-                        ? Icons.home_outlined
-                        : label == 'Work'
-                            ? Icons.work_outline
-                            : Icons.location_on_outlined),
-                    title: Text(label),
-                    onTap: () {
-                      Get.back();
-                      _saveCurrentAsAddress(label);
-                    },
-                  ))
-              .toList(),
-        ),
-      ),
-    );
+    final saved = await showAddressForm(_pin());
+    if (saved != null) selected.value = saved;
   }
 
-  void _saveCurrentAsAddress(String label) {
-    final isFirst = savedAddresses.isEmpty;
-    final newAddr = {
-      'label': label,
-      'address': selectedAddress.value,
-      'city': selectedCity.value,
-      'lat': lat.value,
-      'lng': lng.value,
-      'isDefault': isFirst, // first saved = default
-    };
-
-    // Replace if same label exists
-    final existing = savedAddresses.indexWhere((a) => a['label'] == label);
-    if (existing >= 0) {
-      savedAddresses[existing] = newAddr;
-      selectedIndex.value = existing;
-    } else {
-      savedAddresses.add(newAddr);
-      selectedIndex.value = savedAddresses.length - 1;
-    }
-
-    _persistAddresses();
-
-    Get.snackbar(
-      'Address saved',
-      '$label — ${selectedAddress.value}',
-      snackPosition: SnackPosition.BOTTOM,
-      duration: const Duration(seconds: 2),
-    );
-  }
+  /// The place under the map pin.
+  SavedAddress _pin() => SavedAddress(
+        addressLine: selectedAddress.value,
+        city: selectedCity.value,
+        latitude: lat.value,
+        longitude: lng.value,
+      );
 
   // ── Map callbacks ─────────────────────────────────────────
   void onMapCreated(GoogleMapController c) => _mapController = c;
 
+  LatLng? _camera;
+
   void onCameraMove(CameraPosition position) {
+    _camera = position.target;
+    isDragging.value = true;
+    // The map gliding to a saved address is not the customer moving the pin;
+    // [onCameraIdle] tells the two apart by where it stops.
+    if (selected.value != null) return;
     lat.value = position.target.latitude;
     lng.value = position.target.longitude;
-    isDragging.value = true;
-    selectedIndex.value = -1; // dragging = using custom pin
   }
 
   void onCameraIdle() {
     isDragging.value = false;
+    final c = _camera;
+    if (c == null) return; // the map has only just opened
+    final a = selected.value;
+    if (a != null) {
+      final off = Geolocator.distanceBetween(
+          a.latitude, a.longitude, c.latitude, c.longitude);
+      if (off < 15) return;
+      selected.value = null;
+      lat.value = c.latitude;
+      lng.value = c.longitude;
+    }
     _reverseGeocode(lat.value, lng.value);
   }
 
@@ -300,7 +224,7 @@ class LocationController extends GetxController {
 
       lat.value = pos.latitude;
       lng.value = pos.longitude;
-      selectedIndex.value = -1;
+      selected.value = null;
 
       _mapController?.animateCamera(
           CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 16));
@@ -392,7 +316,7 @@ class LocationController extends GetxController {
     searchTextController.text = s['title'] ?? '';
     searchQuery.value = s['title'] ?? '';
     suggestions.clear();
-    selectedIndex.value = -1;
+    selected.value = null;
     if (placeId == null) return;
 
     try {
@@ -471,21 +395,15 @@ class LocationController extends GetxController {
     if (selectedAddress.value.isEmpty) return;
     isConfirming.value = true;
 
-    // Save as current location in SharedPreferences
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('current_address', selectedAddress.value);
-    await prefs.setString('current_city', selectedCity.value);
-    await prefs.setDouble('current_lat', lat.value);
-    await prefs.setDouble('current_lng', lng.value);
-
-    await Future.delayed(const Duration(milliseconds: 300));
+    final picked = selected.value ?? _pin();
+    await book.choose(picked);
     isConfirming.value = false;
 
     Get.back(result: {
-      'address': selectedAddress.value,
-      'city': selectedCity.value,
-      'lat': lat.value,
-      'lng': lng.value,
+      'address': picked.addressLine,
+      'city': picked.city,
+      'lat': picked.latitude,
+      'lng': picked.longitude,
     });
   }
 }

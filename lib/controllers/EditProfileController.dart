@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 
 import '../Others/Commons.dart';
 import '../Repositories/AuthRepository.dart';
+import '../models/UserModel.dart';
 import '../services/ApiService.dart';
+import '../services/photo_picker.dart';
 import '../services/session_service.dart';
 
 /// Edits the signed-in customer's name, email and date of birth with
@@ -65,6 +67,30 @@ class EditProfileController extends GetxController {
       initialEntryMode: DatePickerEntryMode.calendarOnly,
     );
     if (picked != null) _setDob(picked);
+  }
+
+  /// The signed-in customer's photo address, or null.
+  String? get avatarUrl => _session.user.value?.avatarUrl;
+  final RxBool isSavingPhoto = false.obs;
+
+  Future<void> changePhoto() async {
+    final path = await pickPhoto();
+    if (path != null) await _savePhoto(() => _repo.uploadAvatar(path));
+  }
+
+  Future<void> removePhoto() => _savePhoto(_repo.removeAvatar);
+
+  Future<void> _savePhoto(Future<UserModel> Function() call) async {
+    if (isSavingPhoto.value) return;
+    isSavingPhoto.value = true;
+    try {
+      await _session.updateUser(await call());
+    } on ApiException catch (e) {
+      Get.snackbar('Could not save your photo', e.message,
+          snackPosition: SnackPosition.BOTTOM);
+    } finally {
+      isSavingPhoto.value = false;
+    }
   }
 
   Future<void> save() async {

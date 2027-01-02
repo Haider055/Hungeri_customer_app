@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import '../controllers/NotificationsController.dart';
+import '../models/NotificationModel.dart';
 
 class NotificationsScreen extends GetView<NotificationsController> {
   const NotificationsScreen({super.key});
@@ -12,28 +13,19 @@ class NotificationsScreen extends GetView<NotificationsController> {
   static const Color _dark = Color(0xFF1A1A1A);
   static const Color _grey = Color(0xFF8A8A8A);
 
-  IconData _iconFor(String type) {
-    switch (type) {
-      case 'order_placed':
-        return Icons.receipt_long_rounded;
-      case 'order_delivered':
-        return Icons.check_circle_rounded;
-      case 'order_cancelled':
-        return Icons.cancel_rounded;
-      default:
-        return Icons.notifications_rounded;
-    }
+  static const _bad = {'cancelled', 'declined', 'rejected', 'failed'};
+
+  IconData _iconFor(NotificationModel n) {
+    if (n.status == 'delivered') return Icons.check_circle_rounded;
+    if (_bad.contains(n.status)) return Icons.cancel_rounded;
+    return n.orderId == null
+        ? Icons.notifications_rounded
+        : Icons.receipt_long_rounded;
   }
 
-  Color _colorFor(String type) {
-    switch (type) {
-      case 'order_delivered':
-        return const Color(0xFF34C759);
-      case 'order_cancelled':
-        return Colors.red.shade400;
-      default:
-        return _orange;
-    }
+  Color _colorFor(NotificationModel n) {
+    if (n.status == 'delivered') return const Color(0xFF34C759);
+    return _bad.contains(n.status) ? Colors.red.shade400 : _orange;
   }
 
   @override
@@ -50,40 +42,54 @@ class NotificationsScreen extends GetView<NotificationsController> {
         title: Text('Notifications',
             style: TextStyle(
                 color: _dark, fontSize: 17.sp, fontWeight: FontWeight.w700)),
+        actions: [
+          Obx(() => controller.unread.value == 0
+              ? const SizedBox.shrink()
+              : TextButton(
+                  onPressed: controller.markAllRead,
+                  child: const Text('Mark all read'))),
+        ],
       ),
       body: Obx(() {
-        if (controller.isLoading.value) {
+        if (!controller.isLoggedIn.value) {
+          return _message('Sign in to see your notifications',
+              action: 'Sign in', onTap: controller.signIn);
+        }
+        if (controller.isLoading.value && controller.notifications.isEmpty) {
           return const Center(child: CircularProgressIndicator());
         }
+        if (controller.error.value.isNotEmpty &&
+            controller.notifications.isEmpty) {
+          return _message(controller.error.value,
+              action: 'Try again', onTap: controller.fetch);
+        }
         if (controller.notifications.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.notifications_off_outlined,
-                    size: 56.sp, color: Colors.grey.shade300),
-                SizedBox(height: 14.h),
-                Text('No notifications yet',
-                    style: TextStyle(
-                        fontSize: 15.sp, fontWeight: FontWeight.w700, color: _dark)),
-              ],
-            ),
-          );
+          return _message('No notifications yet');
         }
 
-        return ListView.separated(
+        return RefreshIndicator(
+          onRefresh: controller.fetch,
+          child: ListView.separated(
           padding: EdgeInsets.all(16.r),
-          itemCount: controller.notifications.length,
+          itemCount: controller.notifications.length +
+              (controller.hasMore.value ? 1 : 0),
           separatorBuilder: (_, __) => SizedBox(height: 10.h),
           itemBuilder: (context, i) {
+            if (i == controller.notifications.length) {
+              return Obx(() => TextButton(
+                    onPressed: controller.isLoadingMore.value
+                        ? null
+                        : controller.loadMore,
+                    child: Text(controller.isLoadingMore.value
+                        ? 'Loading...'
+                        : 'Show older'),
+                  ));
+            }
             final n = controller.notifications[i];
-            final isRead = n['is_read'] == true;
-            final type = n['type']?.toString() ?? '';
-            final createdAt =
-                DateTime.tryParse(n['created_at']?.toString() ?? '') ?? DateTime.now();
+            final isRead = n.isRead;
 
             return InkWell(
-              onTap: () => controller.markRead(i),
+              onTap: () => controller.open(n),
               borderRadius: BorderRadius.circular(14.r),
               child: Container(
                 padding: EdgeInsets.all(14.r),
@@ -99,26 +105,26 @@ class NotificationsScreen extends GetView<NotificationsController> {
                       width: 40.w,
                       height: 40.h,
                       decoration: BoxDecoration(
-                        color: _colorFor(type).withOpacity(0.12),
+                        color: _colorFor(n).withOpacity(0.12),
                         shape: BoxShape.circle,
                       ),
-                      child: Icon(_iconFor(type), color: _colorFor(type), size: 20),
+                      child: Icon(_iconFor(n), color: _colorFor(n), size: 20),
                     ),
                     SizedBox(width: 12.w),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(n['title'] ?? '',
+                          Text(n.title,
                               style: TextStyle(
                                   fontSize: 13.5.sp,
                                   fontWeight: FontWeight.w700,
                                   color: _dark)),
                           SizedBox(height: 4.h),
-                          Text(n['body'] ?? '',
+                          Text(n.body,
                               style: TextStyle(fontSize: 12.sp, color: _grey, height: 1.4)),
                           SizedBox(height: 6.h),
-                          Text(DateFormat('MMM d, h:mm a').format(createdAt),
+                          Text(DateFormat('MMM d, h:mm a').format(n.createdAt),
                               style: TextStyle(fontSize: 10.5.sp, color: _grey)),
                         ],
                       ),
@@ -136,8 +142,31 @@ class NotificationsScreen extends GetView<NotificationsController> {
               ),
             );
           },
-        );
+        ));
       }),
     );
   }
+
+  Widget _message(String text, {String? action, VoidCallback? onTap}) =>
+      Center(
+        child: Padding(
+          padding: EdgeInsets.all(24.r),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.notifications_off_outlined,
+                  size: 56.sp, color: Colors.grey.shade300),
+              SizedBox(height: 14.h),
+              Text(text,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontSize: 15.sp,
+                      fontWeight: FontWeight.w700,
+                      color: _dark)),
+              if (action != null)
+                TextButton(onPressed: onTap, child: Text(action)),
+            ],
+          ),
+        ),
+      );
 }

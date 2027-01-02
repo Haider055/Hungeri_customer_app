@@ -1,7 +1,11 @@
 import 'package:devstine_customer/bindings/MyBindings.dart';
 import 'package:devstine_customer/routes/app_routes.dart';
 import 'package:devstine_customer/routes/middleware/app_transitions.dart';
+import 'package:devstine_customer/controllers/AccountSettingsController.dart';
+import 'package:devstine_customer/controllers/ChangePhoneController.dart';
+import 'package:devstine_customer/screens/AccountSettingsScreen.dart';
 import 'package:devstine_customer/screens/AddressesScreen.dart';
+import 'package:devstine_customer/screens/ChangePhoneScreen.dart';
 import 'package:devstine_customer/screens/CartScreen.dart';
 import 'package:devstine_customer/screens/CheckoutScreen.dart';
 import 'package:devstine_customer/screens/EditProfileScreen.dart';
@@ -117,6 +121,18 @@ class AppPages {
       name: AppRoutes.editProfile,
       page: () => const EditProfileScreen(),
       binding: EditProfileBinding(),
+      transition: AppTransitions.slide,
+    ),
+    GetPage(
+      name: AppRoutes.accountSettings,
+      page: () => const AccountSettingsScreen(),
+      binding: BindingsBuilder.put(() => AccountSettingsController()),
+      transition: AppTransitions.slide,
+    ),
+    GetPage(
+      name: AppRoutes.changePhone,
+      page: () => const ChangePhoneScreen(),
+      binding: BindingsBuilder.put(() => ChangePhoneController()),
       transition: AppTransitions.slide,
     ),
     GetPage(

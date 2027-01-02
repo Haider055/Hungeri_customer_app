@@ -5,11 +5,12 @@ import 'package:get/get.dart';
 import '../controllers/ProfileController.dart';
 import '../controllers/MainController.dart';
 import '../routes/app_routes.dart';
+import '../services/inbox_service.dart';
+import '../widgets/customer_avatar.dart';
 
 class ProfileScreen extends GetView<ProfileController> {
   const ProfileScreen({super.key});
 
-  static const Color _orange = AppColors.primary;
   static const Color _dark = Color(0xFF1A1A1A);
   static const Color _grey = Color(0xFF8A8A8A);
 
@@ -42,18 +43,7 @@ class ProfileScreen extends GetView<ProfileController> {
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      width: 56.w,
-                      height: 56.h,
-                      decoration: BoxDecoration(
-                        color: _orange.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                          signedIn ? Icons.person : Icons.person_outline,
-                          color: _orange,
-                          size: 28.sp),
-                    ),
+                    CustomerAvatar(url: user?.avatarUrl, size: 56.w),
                     SizedBox(width: 14.w),
                     Expanded(
                       child: Column(
@@ -115,6 +105,7 @@ class ProfileScreen extends GetView<ProfileController> {
             _MenuTile(
               icon: Icons.notifications_outlined,
               label: 'Notifications',
+              badge: InboxService.to.unread,
               onTap: () => Get.toNamed(AppRoutes.notifications),
             ),
           ]),
@@ -134,18 +125,16 @@ class ProfileScreen extends GetView<ProfileController> {
                   'Coming soon', 'Help center is on the way.',
                   snackPosition: SnackPosition.BOTTOM),
             ),
-            _MenuTile(
-              icon: Icons.settings_outlined,
-              label: 'Settings',
-              onTap: () => Get.snackbar(
-                  'Coming soon', 'Settings are on the way.',
-                  snackPosition: SnackPosition.BOTTOM),
-            ),
           ]),
           Obx(() => controller.isLoggedIn.value
               ? Padding(
                   padding: EdgeInsets.only(top: 14.h),
                   child: _menuGroup([
+                    _MenuTile(
+                      icon: Icons.settings_outlined,
+                      label: 'Account settings',
+                      onTap: () => Get.toNamed(AppRoutes.accountSettings),
+                    ),
                     _MenuTile(
                       icon: Icons.logout_rounded,
                       label: 'Log out',
@@ -186,12 +175,14 @@ class _MenuTile extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final bool danger;
+  final RxInt? badge;
 
   const _MenuTile({
     required this.icon,
     required this.label,
     required this.onTap,
     this.danger = false,
+    this.badge,
   });
 
   static const Color _dark = Color(0xFF1A1A1A);
@@ -215,6 +206,12 @@ class _MenuTile extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                       color: color)),
             ),
+            if (badge != null)
+              Obx(() => badge!.value == 0
+                  ? const SizedBox.shrink()
+                  : Badge(
+                      label: Text('${badge!.value}'),
+                      backgroundColor: AppColors.primary)),
             if (!danger)
               Icon(Icons.chevron_right_rounded, color: _grey, size: 20.sp),
           ],

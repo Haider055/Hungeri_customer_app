@@ -185,9 +185,8 @@ class HomeScreen extends GetView<HomeController> {
                       SizedBox(height: 2.h),
                       // ✅ No nested Obx — plain Text, parent Obx handles reactivity
                       Text(
-                        controller.currentAddress.value.isEmpty
-                            ? 'Set your delivery location'
-                            : controller.currentAddress.value,
+                        controller.place?.addressLine ??
+                            'Set your delivery location',
                         style: TextStyle(fontSize: 12.sp, color: _grey),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

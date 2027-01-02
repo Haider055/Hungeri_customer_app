@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../routes/app_routes.dart';
 import '../Repositories/OrderRepository.dart';
 import '../services/ApiService.dart';
+import '../models/SavedAddress.dart';
 import '../services/active_orders_service.dart';
+import '../services/address_book.dart';
 import '../services/session_service.dart';
 import 'CartController.dart';
 
@@ -20,14 +21,16 @@ class CheckoutController extends GetxController {
         ..addListener(() => cart.orderNote = instructionsController.text);
   final TextEditingController promoController = TextEditingController();
 
-  // Empty until the customer has picked a location — no made-up default.
-  final RxString deliveryAddress = ''.obs;
-  final RxString deliveryCity = ''.obs;
-  final RxDouble lat = 0.0.obs;
-  final RxDouble lng = 0.0.obs;
+  final AddressBook book = AddressBook.to;
 
-  bool get hasAddress =>
-      deliveryAddress.value.isNotEmpty && (lat.value != 0 || lng.value != 0);
+  /// Null until the customer has picked a location — no made-up default.
+  SavedAddress? get place => book.current.value;
+  bool get hasAddress {
+    final p = place;
+    return p != null &&
+        p.addressLine.isNotEmpty &&
+        (p.latitude != 0 || p.longitude != 0);
+  }
 
   @override
   void onInit() {
@@ -37,32 +40,22 @@ class CheckoutController extends GetxController {
   }
 
   Future<void> _loadAddress() async {
-    final prefs = await SharedPreferences.getInstance();
-    deliveryAddress.value = prefs.getString('current_address') ?? '';
-    deliveryCity.value = prefs.getString('current_city') ?? '';
-    lat.value = prefs.getDouble('current_lat') ?? 0.0;
-    lng.value = prefs.getDouble('current_lng') ?? 0.0;
-    _priceForAddress();
+    await book.ready;
+    if (!isClosed) _priceForAddress();
   }
 
   /// Re-price the cart for the chosen address (delivery fee, and whether
   /// the restaurant delivers there), or just refresh it if there's none.
   void _priceForAddress() {
     if (hasAddress) {
-      cart.setDeliveryLocation(lat.value, lng.value);
+      cart.setDeliveryLocation(place!.latitude, place!.longitude);
     }
     cart.refreshQuote();
   }
 
   Future<void> changeAddress() async {
-    final result = await Get.toNamed(AppRoutes.locationPicker);
-    if (result is Map) {
-      deliveryAddress.value = result['address'] ?? deliveryAddress.value;
-      deliveryCity.value = result['city'] ?? deliveryCity.value;
-      lat.value = result['lat'] ?? lat.value;
-      lng.value = result['lng'] ?? lng.value;
-      _priceForAddress();
-    }
+    await Get.toNamed(AppRoutes.locationPicker);
+    _priceForAddress();
   }
 
   Future<void> applyPromo([String? code]) async {
@@ -79,6 +72,16 @@ class CheckoutController extends GetxController {
     if (cart.items.isEmpty || isPlacingOrder.value) return;
     if (!await SessionService.to.ensureSignedIn()) return;
     if (!hasAddress) {
+      // Signing in just now may have brought a saved address along. Show it
+      // before anything is ordered there.
+      await book.load();
+      if (hasAddress) {
+        _priceForAddress();
+        Get.snackbar('Check the delivery address',
+            'We filled in your saved address. Tap Place order if it\'s right.',
+            snackPosition: SnackPosition.BOTTOM);
+        return;
+      }
       Get.snackbar('Add a delivery address',
           'Choose where we should deliver this order.',
           snackPosition: SnackPosition.BOTTOM);
@@ -151,6 +154,16 @@ class CheckoutController extends GetxController {
         cart.removePromo();
         cart.promoError.value = e.message;
       }
+      if (e.fieldError('address_id') != null) {
+        // Deleted on another phone: the next try sends the place itself.
+        await book.forgetCurrentId();
+        book.load();
+        Get.snackbar('Check the delivery address',
+            'This saved address was removed. Check it and place the order '
+                'again.',
+            snackPosition: SnackPosition.BOTTOM);
+        return;
+      }
       Get.snackbar('Order failed', e.message,
           snackPosition: SnackPosition.BOTTOM);
     } catch (e) {
@@ -168,16 +181,21 @@ class CheckoutController extends GetxController {
     final name = user?.name.trim() ?? '';
     final phone = user?.phone.trim() ?? '';
     final notes = cart.orderNote.trim();
+    final to = place!;
     return {
       'restaurant': cart.restaurant.value!.id,
       'type': 'delivery',
       'payment_method': 'cash', // only cash is accepted for now
       'items': cart.orderItemsPayload,
-      'address': [deliveryAddress.value, deliveryCity.value]
-          .where((p) => p.isNotEmpty)
-          .join(', '),
-      'latitude': lat.value,
-      'longitude': lng.value,
+      // A saved address goes by id, so the server adds the flat number and
+      // the directions for the rider itself.
+      if (to.id != null)
+        'address_id': to.id
+      else ...{
+        'address': to.forOrder,
+        'latitude': to.latitude,
+        'longitude': to.longitude,
+      },
       if (cart.promoCode.value.isNotEmpty) 'promo_code': cart.promoCode.value,
       if (notes.isNotEmpty) 'notes': notes,
       if (name.isNotEmpty) 'customer_name': name,

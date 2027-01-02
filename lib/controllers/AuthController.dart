@@ -106,8 +106,6 @@ class AuthController extends GetxController {
   /// The email the phone step is for, for display.
   String get checkedEmail => _checkedEmail ?? '';
 
-  bool get acceptsAnyCode => _otp.acceptsAnyCode;
-
   /// Clears the shared error when a screen opens.
   void resetError() => error.value = '';
 
@@ -185,14 +183,6 @@ class AuthController extends GetxController {
     _open(AppRoutes.phone);
   }
 
-  /// A Pakistani mobile number as +923XXXXXXXXX, or null if it isn't one.
-  /// Accepts 03001234567, 3001234567, +923001234567 and spaced forms.
-  static String? _normalizePk(String raw) {
-    final match = RegExp(r'^(?:\+?92|0)?(3\d{9})$')
-        .firstMatch(raw.replaceAll(RegExp(r'[\s-]'), ''));
-    return match == null ? null : '+92${match.group(1)}';
-  }
-
   // ═══ Phone ════════════════════════════════════════════════
 
   /// Asks the server for a code, then sends it. Opens the code screen
@@ -213,38 +203,21 @@ class AuthController extends GetxController {
       return;
     }
     await _run(() async {
-      // OTP paused on the server → no Firebase, no code screen: verify the
-      // number straight away.
-      if (!await _repo.otpEnabled()) {
-        final number = _normalizePk(raw);
-        if (number == null) {
-          error.value = 'Enter a valid mobile number, like 0300 1234567.';
-          return;
-        }
-        phone.value = number;
-        final result = await _repo.verifyPhone(
-          phone: number,
-          email: flow.value == PhoneFlow.verifyPhone ? _checkedEmail : null,
-        );
-        _resendTimer?.cancel();
-        await _afterSignIn(result);
+      final claim = await _repo.otpClaim(raw);
+      phone.value = claim.phone;
+      smsOn.value = claim.codeNeeded;
+      // Codes paused on the server → no Firebase, no code screen: the number
+      // is enough.
+      if (!claim.codeNeeded) {
+        await _verify(phone: claim.phone);
         return;
       }
-      try {
-        phone.value = await _repo.otpClaim(raw);
-      } on ApiException catch (e) {
-        throw switch (e.reason) {
-          'phone_limit' => ApiException(
-              'This number has had its 5 codes for today. '
-              'Please try again tomorrow.',
-              statusCode: 429),
-          'daily_limit' => ApiException(
-              "We can't send any more codes today. Please try again tomorrow.",
-              statusCode: 429),
-          _ => e,
-        };
+      final token = await _otp.sendCode(claim.phone,
+          onConfirmed: (t) => _run(() => _verify(idToken: t)));
+      if (token != null) {
+        await _verify(idToken: token);
+        return;
       }
-      await _otp.sendCode(phone.value);
       codeCtrl.clear();
       _startResendTimer();
       if (resend) {
@@ -265,15 +238,19 @@ class AuthController extends GetxController {
       return;
     }
     await _run(() async {
-      final token = await _otp.idTokenFor(phone: phone.value, code: code);
-      final result = await _repo.verifyPhone(
-        firebaseIdToken: token,
-        // Only a verify_phone answer ties the code to that email's account.
-        email: flow.value == PhoneFlow.verifyPhone ? _checkedEmail : null,
-      );
-      _resendTimer?.cancel();
-      await _afterSignIn(result);
+      await _verify(idToken: await _otp.idTokenFor(code));
     });
+  }
+
+  Future<void> _verify({String? idToken, String? phone}) async {
+    final result = await _repo.verifyPhone(
+      firebaseIdToken: idToken,
+      phone: phone,
+      // Only a verify_phone answer ties the number to that email's account.
+      email: flow.value == PhoneFlow.verifyPhone ? _checkedEmail : null,
+    );
+    _resendTimer?.cancel();
+    await _afterSignIn(result);
   }
 
   void _startResendTimer() {
@@ -339,7 +316,7 @@ class AuthController extends GetxController {
   // ═══ Helpers ══════════════════════════════════════════════
 
   Future<void> _run(Future<void> Function() body) async {
-    if (isLoading.value) return;
+    if (isLoading.value || isClosed) return;
     isLoading.value = true;
     error.value = '';
     try {

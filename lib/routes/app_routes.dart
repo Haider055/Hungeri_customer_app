@@ -28,6 +28,8 @@ class AppRoutes {
   static const String orderDetail = '/order-detail';
   static const String profile = '/profile';
   static const String editProfile = '/edit-profile';
+  static const String accountSettings = '/account-settings';
+  static const String changePhone = '/change-phone';
   static const String addresses = '/addresses';
   static const String addAddress = '/add-address';
   static const String notifications = '/notifications';

@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import '../controllers/CartController.dart';
 import '../controllers/MainController.dart';
+import '../services/inbox_service.dart';
 import 'HomeScreen.dart';
 import 'CartScreen.dart';
 import 'OrdersScreen.dart';
@@ -154,7 +155,8 @@ class _FloatingNavBar extends GetView<MainController> {
             item(MainController.orders, Icons.receipt_long,
                 Icons.receipt_long_outlined, 'Orders'),
             item(MainController.account, Icons.person,
-                Icons.person_outline_rounded, 'Account'),
+                Icons.person_outline_rounded, 'Account',
+                badge: InboxService.to.unread.value),
           ],
         );
       }),
