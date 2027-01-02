@@ -14,6 +14,50 @@
       },
       "oauth_client": [
         {
+          "client_id": "229652419487-9clch4ilmvrs6qjbplphupd0f931imgr.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.devstine.hungeri_customer",
+            "certificate_hash": "96b18fd9b9f78ab3a019d44ce3be49ef9f08d79f"
+          }
+        },
+        {
+          "client_id": "229652419487-5761n9qfrles55qsejjpl44j70d0jci5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD1GurC35X7X6mBAek_qedn6uItuGRQYs4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "229652419487-5761n9qfrles55qsejjpl44j70d0jci5.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "229652419487-13tscv6n65hkijlhje1v47v2jgsr0gf5.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.flutterApplication1"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:229652419487:android:c4bd8bc1b4746afb4d63aa",
+        "android_client_info": {
+          "package_name": "com.devstine.hungeri_vendor"
+        }
+      },
+      "oauth_client": [
+        {
           "client_id": "229652419487-5761n9qfrles55qsejjpl44j70d0jci5.apps.googleusercontent.com",
           "client_type": 3
         }
