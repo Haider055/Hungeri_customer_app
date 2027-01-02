@@ -51,7 +51,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyD1GurC35X7X6mBAek_qedn6uItuGRQYs4',
-    appId: '1:229652419487:android:09da7550440c1acf4d63aa',
+    appId: '1:229652419487:android:6be71745212d83a54d63aa',
     messagingSenderId: '229652419487',
     projectId: 'hungeri-e36ff',
     storageBucket: 'hungeri-e36ff.firebasestorage.app',
