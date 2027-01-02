@@ -59,14 +59,14 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyDxe3TlpCLDHEvvYaTKGWlMJMDnprUzjkQ',
-    appId: '1:229652419487:ios:f03bea7ed4c71e414d63aa',
+    appId: '1:229652419487:ios:b28b81480dd08cc84d63aa',
     messagingSenderId: '229652419487',
     projectId: 'hungeri-e36ff',
     storageBucket: 'hungeri-e36ff.firebasestorage.app',
     androidClientId:
         '229652419487-3k3f8tot1snie9n3spfu42d87ugrlebh.apps.googleusercontent.com',
     iosClientId:
-        '229652419487-13tscv6n65hkijlhje1v47v2jgsr0gf5.apps.googleusercontent.com',
-    iosBundleId: 'com.example.flutterApplication1',
+        '229652419487-bm3vieu0euvoov1hf7c8jbrpvr2dspgj.apps.googleusercontent.com',
+    iosBundleId: 'com.devstine.hungeri-customer',
   );
 }
